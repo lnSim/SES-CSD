@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { withAssetVersion, DEFAULT_ICON } from "../assetVersion";
 
 const s = (v) => String(v ?? "").trim();
@@ -88,12 +88,73 @@ const TAG_TOOLTIP = {
   "소음기":          "적이 가까운 거리에서도 격발 소음을 탐지할 수 없게 됩니다.",
 };
 
+/* 부착물 전환 길게 누르기 판정 시간(ms) / 손가락 이동 허용치(px) */
+const VARIANT_HOLD_MS = 550;
+const VARIANT_MOVE_TOL = 10;
+
 export default function Slot({
   kind = "", def, picked, onClick, onClear,
   isPickerActive = false,
   warnBackpack = false, hideName = false,
+  className = "",
+  variant = null, // { isAlt, baseLabel, altLabel, onToggle } — 부착물 전환 무기일 때만
 }) {
   const has         = !!picked;
+
+  /* ── 부착물 전환: PC = 무기 이미지 길게 클릭 / 모바일 = 슬롯 길게 누르기 ── */
+  const [holding, setHolding] = useState(false);
+  const [flash, setFlash]     = useState(false);   // 전환 직후 짧은 강조
+  const holdRef     = useRef(null);  // { timer, x, y, type }
+  const suppressRef = useRef(false); // 길게 눌러 전환한 직후의 click 무시
+  const touchRef    = useRef(false); // 직전 입력이 터치였는지 (contextmenu 처리용)
+  const canVariant  = !!(variant && has);
+
+  const cancelHold = () => {
+    if (holdRef.current?.timer) clearTimeout(holdRef.current.timer);
+    holdRef.current = null;
+    setHolding(false);
+  };
+  useEffect(() => () => cancelHold(), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!canVariant) cancelHold(); }, [canVariant]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const fireToggle = () => {
+    variant?.onToggle?.();
+    setFlash(true);
+    setTimeout(() => setFlash(false), 450);
+    try { navigator.vibrate?.(30); } catch { /* 진동 미지원 */ }
+  };
+
+  const onPointerDown = (e) => {
+    touchRef.current = e.pointerType !== "mouse";
+    if (!canVariant) return;
+    if (e.target.closest?.("button")) return;               // 장비 해제/전환 버튼은 제외
+    if (e.pointerType === "mouse") {
+      if (e.button !== 0) return;
+      if (!e.target.closest?.(".slotImageWrap")) return;    // PC: 무기 이미지 위에서만
+    }
+    cancelHold();
+    const timer = setTimeout(() => {
+      holdRef.current = null;
+      setHolding(false);
+      suppressRef.current = true;
+      fireToggle();
+    }, VARIANT_HOLD_MS);
+    holdRef.current = { timer, x:e.clientX, y:e.clientY };
+    setHolding(true);
+  };
+  const onPointerMove = (e) => {
+    const h = holdRef.current;
+    if (!h) return;
+    if (Math.abs(e.clientX - h.x) > VARIANT_MOVE_TOL || Math.abs(e.clientY - h.y) > VARIANT_MOVE_TOL) cancelHold();
+  };
+  const handleClick = (e) => {
+    if (suppressRef.current) { suppressRef.current = false; e.preventDefault(); e.stopPropagation(); return; }
+    onClick?.(e);
+  };
+  // 모바일 길게 누르기 시 contextmenu 가 앱 전체로 전파되어 창을 닫는 문제 방지
+  const onContextMenu = (e) => {
+    if (canVariant && (touchRef.current || holdRef.current || suppressRef.current)) { e.preventDefault(); e.stopPropagation(); }
+  };
   const isStratagem = kind === "stratagem";
   const isArmor     = kind === "armor";
   const isPrimary   = kind === "primary";
@@ -112,10 +173,15 @@ export default function Slot({
 
   return (
     <div
-      className={["slotCard", has?"picked":"", isStratagem?"slotStratagem":"", kindClass, isPickerActive?"pickerActive":""].filter(Boolean).join(" ")}
-      onClick={onClick} role="button" tabIndex={0}
+      className={["slotCard", has?"picked":"", isStratagem?"slotStratagem":"", kindClass, isPickerActive?"pickerActive":"",
+        canVariant?"slotVariant":"", canVariant&&variant.isAlt?"slotVariantAlt":"", holding?"slotVariantHolding":"", flash?"slotVariantFlash":"",
+        className].filter(Boolean).join(" ")}
+      onClick={handleClick} role="button" tabIndex={0}
       onKeyDown={e => { if(e.key==="Enter"||e.key===" ") onClick?.(); }}
-      title={has ? `${picked.name_ko||""}\n${picked.desc||""}` : "클릭해서 선택"}
+      onPointerDown={onPointerDown} onPointerMove={onPointerMove}
+      onPointerUp={cancelHold} onPointerCancel={cancelHold} onPointerLeave={cancelHold}
+      onContextMenu={onContextMenu}
+      title={has ? `${picked.name_ko||""}\n${picked.desc||""}${canVariant ? `\n(길게 눌러 ${variant.altLabel} 전환)` : ""}` : "클릭해서 선택"}
     >
 
       {/* ── 방어구 ── */}
@@ -167,6 +233,23 @@ export default function Slot({
                 <div className="slotImageWrap">
                   <SlotImg className="slotImage slotImagePrimary" src={picked.icon} alt={picked.name_ko||picked.id} sheet={picked.sheet} itemId={picked.id} />
                 </div>
+                {canVariant && (
+                  <>
+                    {/* 길게 누르는 동안 하단 진행 바 */}
+                    <div className="slotVariantHoldBar" style={{ animationDuration:`${VARIANT_HOLD_MS}ms` }} />
+                    <button type="button" className="slotVariantBtn"
+                      onPointerDown={e=>e.stopPropagation()}
+                      onClick={e=>{ e.stopPropagation(); fireToggle(); }}
+                      title={`${variant.baseLabel} ↔ ${variant.altLabel} 전환`}
+                      aria-pressed={variant.isAlt}>
+                      <span className={!variant.isAlt ? "on" : ""}>{String(variant.baseLabel||"").split(" ")[0]}</span>
+                      <span className="slotVariantSwap" aria-hidden="true">⇄</span>
+                      <span className={variant.isAlt ? "on" : ""}>{String(variant.altLabel||"").split(" ")[0]}</span>
+                    </button>
+                    {/* 모바일: 버튼 대신 현재 부착물 표시 (슬롯을 꾹 눌러 전환) */}
+                    <div className="slotVariantLabel">{variant.isAlt ? variant.altLabel : variant.baseLabel}</div>
+                  </>
+                )}
               </div>
             )}
           </div>

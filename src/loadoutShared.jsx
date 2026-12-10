@@ -10,6 +10,25 @@ export const s = (v) => String(v ?? "").trim();
 export const getSubType = (it) => s(it?.subType ?? it?.subtype);
 const SUBTYPE_BACKPACK_WEAPON = "지원배낭 무기";
 
+/* ── 부착물에 따라 스탯이 바뀌는 무기 (DB에 별도 행으로 존재, 선택창에는 기본형만 표시) ──
+ * baseId: 기본형(선택창·이미지 기준) / altId: 부착물 장착형 / label: 전환 시 표시할 부착물 이름
+ * ★ 같은 방식의 무기가 추가되면 여기에 한 줄 추가 */
+export const WEAPON_VARIANTS = [
+  { baseId:"pr_en_las22", altId:"pr_en_las22-rapid", baseLabel:"표준 방열판", altLabel:"급속 방열판" },
+];
+const VARIANT_BY_ID = new Map();
+for (const v of WEAPON_VARIANTS) { VARIANT_BY_ID.set(v.baseId, v); VARIANT_BY_ID.set(v.altId, v); }
+/* 해당 무기의 전환 정보 (없으면 null) — isAlt: 현재 부착물 장착형인지 */
+export function getWeaponVariant(itOrId) {
+  const id = s(typeof itOrId === "string" ? itOrId : itOrId?.id);
+  const v = VARIANT_BY_ID.get(id);
+  return v ? { ...v, isAlt: id === v.altId } : null;
+}
+/* 선택창·무작위·보유 항목 목록에서 숨길 항목 (부착물 장착형) */
+export function isVariantAltItem(itOrId) {
+  return !!getWeaponVariant(itOrId)?.isAlt;
+}
+
 export function normalizeIcon(it) {
   const id=s(it?.id), raw=s(it?.icon);
   if (raw) return /^https?:\/\//i.test(raw)?raw:raw.startsWith("/")?raw:`/${raw}`;
@@ -298,7 +317,7 @@ export const WB_ORDER = [
   "자유의 종복","정의의 경계선","의장의 달인","법의 위력","대조군",
   "먼지 폭풍","금사 특공대","존재하지 않는 부대","공성 파괴자",
   "민주적 궤도 강하 타격대","정의로운 망령","견고한 참호 사단","외계 전문가","카스텔란의 신조",
-  "철갑의 민주주의","권위의 가늠자",
+  "철갑의 민주주의","권위의 가늠자","헬드라이버",
 ];
 export function sortByWbOrder(entries) {
   return [...entries].sort(([a],[b]) => {
@@ -340,6 +359,7 @@ export const WB_STYLES = {
   "카스텔란의 신조":        { color:"#dfdfe1", background:"linear-gradient(180deg, #3a5568 0%, #203a49 100%)", borderColor:"#f50301" },
   "철갑의 민주주의":        { color:"#dddac2", background:"#41494f", borderColor:"#262b31"              },
   "권위의 가늠자":          { color:"#dedfb5", background:"repeating-linear-gradient(135deg, #0e200e 0px, #0e200e 6px, #4a5a32 6px, #4a5a32 8px)", borderColor:"#4a5a32", textShadow:"0 0 4px #0e200e, 0 0 2px #0e200e" },
+  "헬드라이버":              { color:"#ffffff", background:"linear-gradient(180deg, #ee5a24 0%, #c0300f 100%)", borderColor:"#d9d9d9", textShadow:"0 0 4px #5a1504, 0 0 2px #5a1504" },
 };
 export function getWbBadgeStyle(wb) {
   return WB_STYLES[wb] ?? { color:"rgba(255,255,255,.8)", background:"rgba(255,255,255,.07)", borderColor:"rgba(255,255,255,.18)" };

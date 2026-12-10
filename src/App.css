@@ -102,16 +102,23 @@ body {
   white-space:nowrap; flex-shrink:0;
   font-family:'Inter','Noto Sans KR',sans-serif;
 }
-/* "자유의 공백" — 일루미닛 강조색(#a419f8) 대비 명도를 높인 보라색 정적 글로우 */
+/* "멸망의 날개" — 오토마톤 레드 글로우 + 이따금 깜빡임 (오토마톤 눈빛) */
 .topNavPatch {
   font-size:clamp(10px,1.1vw,14px); font-weight:800;
-  color:#bf5efa;
+  color:#ff4a3d;
   margin-left:8px; letter-spacing:0.01em;
   text-shadow:
-    0 0 8px rgba(191,94,250,.90),
-    0 0 18px rgba(191,94,250,.55),
-    0 0 32px rgba(191,94,250,.30);
+    0 0 8px rgba(255,74,61,.90),
+    0 0 18px rgba(255,60,45,.55),
+    0 0 32px rgba(255,40,30,.30);
+  animation:topNavPatchFlicker 3.2s infinite;
 }
+@keyframes topNavPatchFlicker {
+  0%, 46%, 50%, 54%, 100% { opacity:1; }
+  48% { opacity:.45; }
+  52% { opacity:.6; }
+}
+@media (prefers-reduced-motion: reduce) { .topNavPatch { animation:none; } }
 .topNavTabs {
   display:flex; gap:8px; align-items:center;
   flex-shrink:0; margin-left:auto;
@@ -2510,7 +2517,7 @@ body:has(.modalOverlay) {
   .bdStickyControls .bdCondBtn { padding:0 9px; }
 }
 
-/* 모바일: 상단 타이틀의 업데이트명(자유의 공백) 확대 */
+/* 모바일: 상단 타이틀의 업데이트명(멸망의 날개) 확대 */
 @media(max-width:600px) {
   .topNavPatch { font-size:13px; margin-left:6px; }
   .topNavTitle { font-size:15px; }   /* 웹사이트명 (기존 13px) */
@@ -3055,3 +3062,73 @@ html.obsMode #root { min-height:0; }
 .obsGearPrimary .obsIcon { transform:translateY(16px); }
 .obsBox { background:rgba(22,22,22,.88); }
 .obsBoxEmpty { background:rgba(22,22,22,.55); }
+
+/* ══════════════════════════════════════════════
+   부착물 전환 무기 (LAS-22 전단기: 일반 ↔ 급속 방열판)
+   PC: 무기 이미지 길게 클릭 / 우측 하단 버튼, 모바일: 슬롯 길게 누르기
+   ══════════════════════════════════════════════ */
+.slotCard.slotVariant {
+  -webkit-touch-callout:none; -webkit-user-select:none; user-select:none;
+  touch-action:manipulation;
+}
+.slotCard.slotVariant .slotImageWrap { cursor:pointer; }
+.slotCard.slotVariant .slotImage { transition:transform .55s ease, filter .25s; }
+.slotCard.slotVariantHolding .slotImage { transform:scale(.96); filter:saturate(1.05) contrast(1.05) brightness(1.15); }
+/* 급속 방열판 장착 상태: 주황 계열 강조 */
+.slotCard.slotVariantAlt.picked {
+  border-color:rgba(255,140,40,.9);
+  box-shadow:0 0 0 2px rgba(255,140,40,.16), 0 0 22px rgba(255,140,40,.18), 0 12px 34px rgba(0,0,0,.45);
+}
+.slotCard.slotVariantAlt .slotBodyPrimary {
+  background:radial-gradient(ellipse at 50% 60%, rgba(255,120,30,.16), rgba(0,0,0,.30) 70%);
+}
+.slotCard.slotVariantFlash .slotBodyPrimary { animation:slotVariantFlash .45s ease-out; }
+@keyframes slotVariantFlash {
+  0%   { box-shadow:inset 0 0 0 2px rgba(255,170,60,.95), inset 0 0 28px rgba(255,150,40,.55); }
+  100% { box-shadow:inset 0 0 0 0 rgba(255,170,60,0),   inset 0 0 0 rgba(255,150,40,0); }
+}
+/* 길게 누르기 진행 바 */
+.slotVariantHoldBar {
+  position:absolute; left:0; bottom:0; height:3px; width:0;
+  background:linear-gradient(90deg,#ffb347,#ff7a1a);
+  box-shadow:0 0 8px rgba(255,140,40,.8);
+  pointer-events:none; opacity:0;
+}
+.slotCard.slotVariantHolding .slotVariantHoldBar {
+  opacity:1; animation-name:slotVariantHold; animation-timing-function:linear; animation-fill-mode:forwards;
+}
+@keyframes slotVariantHold { from { width:0; } to { width:100%; } }
+/* 우측 하단 전환 버튼 */
+.slotVariantBtn {
+  position:absolute; right:8px; bottom:8px;
+  display:inline-flex; align-items:center; gap:5px;
+  padding:4px 10px; border-radius:999px;
+  border:1px solid rgba(255,210,0,.55); background:rgba(0,0,0,.70);
+  color:rgba(255,255,255,.45); font-weight:800; font-size:11px; line-height:1.2;
+  cursor:pointer; backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px);
+  transition:border-color .12s, background .12s;
+  font-family:'Inter','Noto Sans KR',sans-serif;
+}
+.slotVariantBtn:hover { border-color:rgba(255,210,0,.95); background:rgba(0,0,0,.85); }
+.slotVariantBtn .on { color:var(--yellow); text-shadow:0 0 6px rgba(255,210,0,.55); }
+.slotCard.slotVariantAlt .slotVariantBtn { border-color:rgba(255,140,40,.75); }
+.slotCard.slotVariantAlt .slotVariantBtn .on { color:#ffb15c; text-shadow:0 0 6px rgba(255,140,40,.65); }
+.slotVariantSwap { color:rgba(255,255,255,.55); font-size:12px; }
+/* 모바일 현재 부착물 표시 (PC에서는 숨김) */
+.slotVariantLabel {
+  display:none;
+  position:absolute; right:6px; bottom:6px;
+  padding:4px 10px; border-radius:999px;
+  border:1px solid rgba(255,210,0,.55); background:rgba(0,0,0,.70);
+  color:var(--yellow); font-weight:800; font-size:11px; line-height:1.2;
+  text-shadow:0 0 6px rgba(255,210,0,.45);
+  pointer-events:none;
+  font-family:'Inter','Noto Sans KR',sans-serif;
+}
+.slotCard.slotVariantAlt .slotVariantLabel {
+  border-color:rgba(255,140,40,.75); color:#ffb15c; text-shadow:0 0 6px rgba(255,140,40,.65);
+}
+@media(max-width:700px) {
+  .slotVariantBtn { display:none; }
+  .slotVariantLabel { display:block; }
+}

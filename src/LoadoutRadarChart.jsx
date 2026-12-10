@@ -26,11 +26,17 @@ const PASSIVE_IDEAL_BODY = "이상적인 체형";
 const PASSIVE_TRUE_VALOR = "진정한 위용";
 const PASSIVE_VSRECOIL_SEC = "총잡이";
 
+// 화염 피해만 자신에게 주지 않는 무기 (폭발 등 다른 자가 피해 판정은 그대로) — LAS-22 전단기(표준/급속 방열판)
+const SELF_FIRE_ONLY_IDS = new Set(["pr_en_las22","pr_en_las22-rapid"]);
 // 자신에게 소이/가스/아크 피해를 줄 수 없는 무기 예외 id
 const SELF_FIRE_EXCEPTION_IDS = new Set([
   "pr_ar_ar2","pr_sg_sg225ie","pr_sg_sg451","pr_en_las5",
   "se_sp_p35","pr_en_arc12","se_sp_las7","pr_dm_r4",
+  "st_sw_las98", // LAS-98 레이저 캐넌
+  ...SELF_FIRE_ONLY_IDS,
 ]);
+// 패시브 노트용 상태이상 예외 (위 목록 + ARC-3 아크 방사기)
+const SELF_STATUS_EXCEPTION_IDS = new Set([...SELF_FIRE_EXCEPTION_IDS, "st_sw_arc3"]);
 // min.range GP-20 예외
 const MINRANGE_EXCEPTION_IDS = new Set(["se_sp_gp20"]);
 // 유도형 투척무기 — 서보 보조 / 사막 돌격대의 "투척 거리 증가" 노트 및 원거리 대응 +1 미적용 (G-50 시커, G-60 대전차 드론)
@@ -313,7 +319,7 @@ export function calcRadarLayers(selected, raceHint = "") {
 
     // 16. 사막 돌격대 — 소이/가스/아크 태그 있으면 +1 (예외 무기 제외), 투척 vsTarget +1 (유도형 G-50/G-60 제외)
     case "사막 돌격대":
-      if (allWeapons.some(it => !SELF_FIRE_EXCEPTION_IDS.has(s(it?.id)) && hasTrait(it, "소이", "가스", "아크")))
+      if (allWeapons.some(it => !SELF_FIRE_EXCEPTION_IDS.has(s(it?.id)) && hasTrait(it, "소이", "과열", "가스", "아크")))
         passiveStabilityBonus += 1;
       if (throwable && s(throwable?.ergo ?? "").toLowerCase() === "투척"
           && !NO_THROW_RANGE_IDS.some(r => s(throwable?.id).includes(r)))
@@ -362,7 +368,7 @@ export function calcRadarLayers(selected, raceHint = "") {
 
     // 18. 적응력 — 소이/가스/아크 태그 있으면 +1 (예외 무기 제외)
     case "적응력":
-      if (allWeapons.some(it => !SELF_FIRE_EXCEPTION_IDS.has(s(it?.id)) && hasTrait(it, "소이", "가스", "아크")))
+      if (allWeapons.some(it => !SELF_FIRE_EXCEPTION_IDS.has(s(it?.id)) && hasTrait(it, "소이", "과열", "가스", "아크")))
         passiveStabilityBonus += 1;
       break;
 
@@ -378,9 +384,9 @@ export function calcRadarLayers(selected, raceHint = "") {
       break;
     }
 
-    // 18-1. 운동 에너지 변위 완화 — 소이 태그 있으면 +1 (예외 무기 제외)
+    // 18-1. 운동 에너지 변위 완화 — 소이/과열(LAS-17) 태그 있으면 +1 (예외 무기 제외)
     case "운동 에너지 변위 완화":
-      if (allWeapons.some(it => !SELF_FIRE_EXCEPTION_IDS.has(s(it?.id)) && hasTrait(it, "소이")))
+      if (allWeapons.some(it => !SELF_FIRE_EXCEPTION_IDS.has(s(it?.id)) && hasTrait(it, "소이", "과열")))
         passiveStabilityBonus += 1;
       break;
 
@@ -397,7 +403,8 @@ export function calcRadarLayers(selected, raceHint = "") {
     //                             보조-권총/보조-특수 min.Range +1 (GP-20 예외)
     case "충격 방지 패드, 위험물":
       for (const it of allWeapons) {
-        if (SELF_FIRE_EXCEPTION_IDS.has(s(it?.id))) continue;
+        const eid = s(it?.id);
+        if (SELF_FIRE_EXCEPTION_IDS.has(eid) && !SELF_FIRE_ONLY_IDS.has(eid)) continue; // LAS-22는 폭발 판정 유지
         if (hasTrait(it, "폭발성", "플라즈마", "가스")) passiveStabilityBonus += 1;
       }
       if (secondary) {
@@ -682,6 +689,9 @@ export function calcRadarLayers(selected, raceHint = "") {
     "pr_ar_ar21":   [{ raw:"3",  label:"일반 장갑 관통(하부 유탄)" }],
     // AR-11 아비트레이터: 하부 산탄총 추가 (기본 소총탄 = DB armorPen 2 → 경장갑 관통)
     "pr_ar_ar11":   [{ raw:"3",  label:"일반 장갑 관통(하부 산탄총)" }],
+    // LAS-22 전단기: 방열 발사체 추가 (표준/급속 방열판 공통)
+    "pr_en_las22":       [{ raw:"5",  label:"대전차1(방열 발사체)" }],
+    "pr_en_las22-rapid": [{ raw:"5",  label:"대전차1(방열 발사체)" }],
     // SMG/FLAM-34: 화염방사기 추가
     "pr_sm_smg34":  [{ raw:"4",  label:"중장갑 관통(화염방사기)" }],
   };
@@ -1025,16 +1035,14 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
     }
     /* ── 운동 에너지 변위 완화 ──────────────────── */
     if (armorPassive === "운동 에너지 변위 완화") {
-      // 인화성 물질과 동일한 자가피해 면제 무기 제외 조건 (R-4 하이에나 포함)
-      const BL = ["pr_sg_sg225ie","pr_sg_sg451","pr_ar_ar2","pr_en_las5","se_sp_las7"];
-      if (!BL.some(r => id.includes(r.split("_").pop())) && !id.includes("pr_dm_r4")) {
-        if (traits.includes("소이")) notes.push(pos("화염 피해 감소"));
+      // 자신에게 화염 피해를 줄 수 없는 무기 제외 / 과열(LAS-17)은 소이와 동일 취급
+      if (!SELF_FIRE_EXCEPTION_IDS.has(id)) {
+        if (traits.includes("소이") || traits.includes("과열")) notes.push(pos("화염 피해 감소"));
       }
     }
     /* ── 인화성 물질 ───────────────────────────── */
     if (armorPassive === "인화성 물질") {
-      const BL = ["pr_sg_sg225ie","pr_sg_sg451","pr_ar_ar2","pr_en_las5","se_sp_las7"];
-      if (!BL.some(r => id.includes(r.split("_").pop())) && !id.includes("pr_dm_r4")) {
+      if (!SELF_FIRE_EXCEPTION_IDS.has(id)) {
         if (traits.includes("소이") || traits.includes("과열"))
           notes.push(pos2("화염 피해 감소"));
       }
@@ -1073,9 +1081,8 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
     }
     /* ── 사막 돌격대 ───────────────────────────── */
     if (armorPassive === "사막 돌격대") {
-      const BL = ["pr_sg_sg225ie","pr_sg_sg451","pr_ar_ar2","pr_en_las5","se_sp_las7","se_sp_p35","pr_en_arc12","st_sw_arc3"];
-      if (!BL.some(r => id.includes(r.split("_").pop())) && !id.includes("pr_dm_r4")) {
-        if (traits.includes("소이") || traits.includes("아크") || traits.includes("가스"))
+      if (!SELF_STATUS_EXCEPTION_IDS.has(id)) {
+        if (traits.includes("소이") || traits.includes("과열") || traits.includes("아크") || traits.includes("가스"))
           notes.push(pos("상태이상 피해 감소"));
       }
       if (ergoVal === "투척" && !NO_THROW_RANGE_IDS.some(r => id.includes(r))) notes.push(pos("투척 거리 증가"));
@@ -1096,9 +1103,8 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
     }
     /* ── 적응력 ────────────────────────────────── */
     if (armorPassive === "적응력") {
-      const BL = ["pr_sg_sg225ie","pr_sg_sg451","pr_ar_ar2","pr_en_las5","se_sp_las7","se_sp_p35","pr_en_arc12","st_sw_arc3"];
-      if (!BL.some(r => id.includes(r.split("_").pop())) && !id.includes("pr_dm_r4")) {
-        if (traits.includes("소이") || traits.includes("아크") || traits.includes("가스"))
+      if (!SELF_STATUS_EXCEPTION_IDS.has(id)) {
+        if (traits.includes("소이") || traits.includes("과열") || traits.includes("아크") || traits.includes("가스"))
           notes.push(pos("상태이상 피해 감소"));
       }
     }

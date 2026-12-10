@@ -8,7 +8,7 @@ const WB_ORDER = [
   "자유의 종복","정의의 경계선","의장의 달인","법의 위력","대조군",
   "먼지 폭풍","금사 특공대","존재하지 않는 부대","공성 파괴자",
   "민주적 궤도 강하 타격대","정의로운 망령","견고한 참호 사단","외계 전문가","카스텔란의 신조",
-  "철갑의 민주주의","권위의 가늠자",
+  "철갑의 민주주의","권위의 가늠자","헬드라이버",
 ];
 function sortWbList(list) {
   return [...list].sort((a, b) => {
@@ -50,6 +50,7 @@ const WB_STYLES = {
   "카스텔란의 신조":        { color:"#dfdfe1", background:"linear-gradient(180deg, #3a5568 0%, #203a49 100%)", borderColor:"#f50301" },
   "철갑의 민주주의":        { color:"#dddac2", background:"#41494f", borderColor:"#262b31"              },
   "권위의 가늠자":          { color:"#dedfb5", background:"repeating-linear-gradient(135deg, #0e200e 0px, #0e200e 6px, #4a5a32 6px, #4a5a32 8px)", borderColor:"#4a5a32", textShadow:"0 0 4px #0e200e, 0 0 2px #0e200e" },
+  "헬드라이버":              { color:"#ffffff", background:"linear-gradient(180deg, #ee5a24 0%, #c0300f 100%)", borderColor:"#d9d9d9", textShadow:"0 0 4px #5a1504, 0 0 2px #5a1504" },
 };
 function getWbFilterStyle(wb, active) {
   const st = WB_STYLES[wb];

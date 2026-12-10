@@ -6,7 +6,7 @@
 // → 아이콘을 교체/수정한 경우 ASSET_VERSION 값을 올려서 배포하세요.
 // → 새 파일 추가도, 파일이 없던 상태로 한 번이라도 배포·접속된 적이 있다면 실패 응답이 캐시되므로 올려야 합니다.
 //    (예: 26.11.29 — M-104 소각 FRV 아이콘이 배포 사이트에서 ERROR 404로 남아 있던 문제)
-export const ASSET_VERSION = "26.11.29";
+export const ASSET_VERSION = "26.12.10"; // 26.12.10 — 헬드라이버 채권 아이콘 추가
 
 // 이미지 파일이 없을 때(404) 대신 표시할 기본 이미지
 export const DEFAULT_ICON = "/icons/default.png";

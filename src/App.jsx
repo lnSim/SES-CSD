@@ -14,6 +14,7 @@ import {
   LOADOUT_CODE_PREFIX, encodeLoadoutCode, decodeLoadoutCode, copyText,
   IconCopy, IconLoad, IconTrash, IconCheck,
   EMPTY_SLOT_LABEL, getWbBadgeStyle, computeWbSummary, hasAnyItem,
+  getWeaponVariant, isVariantAltItem,
 } from "./loadoutShared";
 
 const DEPLOYMENT_ID = import.meta.env.VITE_GAS_DEPLOYMENT_ID;
@@ -44,7 +45,7 @@ function lsSet(data)   { try { localStorage.setItem(LS_KEY, JSON.stringify(data)
  * - 유효기간 경과 시 → 다음 접속 때 새로 받음 (사소한 DB 수정은 최대 6시간 내 반영)
  * - 새로 받기 실패 시 → 만료된 캐시라도 있으면 그걸로 표시 (오류 화면 방지)
  */
-const GAS_CACHE_VERSION = "v_권위의가늠자_bs1"; // 채권 업데이트 시 WB_NOTICE_VERSION과 함께 변경 (bs1: 부스터 데이터 추가)
+const GAS_CACHE_VERSION = "v_헬드라이버"; // 채권 업데이트 시 WB_NOTICE_VERSION과 함께 변경
 const GAS_CACHE_KEY     = `gas_cache_${GAS_CACHE_VERSION}`;
 const GAS_CACHE_TTL_MS  = 6 * 60 * 60 * 1000; // 6시간
 function gasCacheRead() {
@@ -132,29 +133,27 @@ function migrateLegacyOwnedWb(items) {
 
 /* ── 신규 채권 미리보기 오버레이 ── */
 // ★ 채권 업데이트 시 WB_NOTICE_VERSION을 바꾸면 모든 사용자에게 재표시됨
-const WB_NOTICE_VERSION = "v_권위의가늠자";
+const WB_NOTICE_VERSION = "v_헬드라이버";
 const WB_NOTICE_KEY     = `wb_notice_dismissed_${WB_NOTICE_VERSION}`;
 function wbNoticeDismissed()  { try { return localStorage.getItem(WB_NOTICE_KEY) === "true"; } catch { return false; } }
 function wbNoticeSetDismiss() { try { localStorage.setItem(WB_NOTICE_KEY, "true"); } catch {} }
 
 // ★ 채권 업데이트 시 아래 데이터 수정
 const WB_NOTICE_DATA = {
-  name: "권위의 가늠자",
+  name: "헬드라이버",
   // ★ 채권 업데이트 시 항목 수정
-  // DB G열(wbrequirement) = '권위의 가늠자' 기준으로 각 시트에서 조회 후 추가
+  // DB G열(wbrequirement) = '헬드라이버' 기준으로 각 시트에서 조회 후 추가
+  // (LAS-22 전단기(급속 방열판)는 같은 무기의 부착물 상태라 제외)
   items: [
-    { label: "R-40 사이트라이너",      kind: "주무기",        id: "pr_sr_r40"    },
-    { label: "P-44 미스트",            kind: "보조무기",      id: "se_ps_p44"    },
-    { label: "G-11 마름쇠",            kind: "투척무기",      id: "th_sp_g11"    },
-    { label: "SS-33 모방의 원수",      kind: "방어구",        id: "ar_ss_ss33"   },
-    { label: "SS-15 포컬 포인트",      kind: "방어구",        id: "ar_ss_ss15"   },
-    { label: "AMW-20 에이펙스",        kind: "지원배낭 무기", id: "st_sw_amw20"  },
-    { label: "LAS-44 노바",            kind: "지원무기",      id: "st_sw_las44"  },
+    { label: "LAS-22 전단기",          kind: "주무기",        id: "pr_en_las22"   },
+    { label: "BE-3 하이브",            kind: "투척무기",      id: "th_sp_be3"     },
+    { label: "KDM-763 페이스세터",     kind: "방어구",        id: "ar_kdm_kdm763" },
+    { label: "KDM-73 용기병",          kind: "방어구",        id: "ar_kdm_kdm73"  },
+    { label: "FRV 지원 : 사수",        kind: "부스터",        id: "bs_evg"        },
+    { label: "FRV 지원 : 소각",        kind: "부스터",        id: "bs_evi"        },
+    { label: "FRV 지원 : 보급",        kind: "부스터",        id: "bs_evs"        },
   ],
-  // DB G열 = '슈퍼 스토어' + H열 = '권위의 가늠자 로테이션'
-  superStore: [
-    { label: "SS-500 창백한 검찰관",   kind: "방어구",        id: "ar_ss_ss500"  },
-  ],
+  superStore: [],
 };
 
 const KIND_COLOR = {
@@ -166,6 +165,7 @@ const KIND_COLOR = {
   "지원배낭 무기":{ color:"#bfe1f6", shadow:"rgba(191,225,246,.55)", glow:"#bfe1f6", glowShadow:"rgba(191,225,246,.55)" },
   "일회용 지원무기":{ color:"#bfe1f6", shadow:"rgba(191,225,246,.55)", glow:"#bfe1f6", glowShadow:"rgba(191,225,246,.55)" },
   "스트라타젬":   { color:"#dfdfe1", shadow:"rgba(223,223,225,.55)", glow:"#fde047", glowShadow:"rgba(253,224,71,.55)" },
+  "부스터":       { color:"#dfdfe1", shadow:"rgba(223,223,225,.55)", glow:"#fde047", glowShadow:"rgba(253,224,71,.55)" },
   "슈퍼스토어":   { color:"#00f6ff", shadow:"rgba(0,246,255,.55)",   glow:"#00f6ff", glowShadow:"rgba(0,246,255,.55)"  },
 };
 
@@ -193,6 +193,7 @@ function WbNoticeOverlay({ onClose, isActivated=false, onActivate }) {
   function resolveWbIcon(id) {
     if (!id) return null;
     if (id.startsWith("ar_")) return `/icons/armor/${id}.png`;
+    if (id.startsWith("bs_")) return `/icons/booster/${id}.svg`;
     if (id.startsWith("st_")) {
       // .svg 파일 미준비 항목: .png 임시 사용
       return `/icons/stratagem/${id}.svg`;
@@ -213,6 +214,7 @@ function WbNoticeOverlay({ onClose, isActivated=false, onActivate }) {
     "배낭":            "스트라타젬",
     "방어":            "스트라타젬",
     "스트라타젬":      "스트라타젬",
+    "부스터":          "부스터",
     "슈퍼스토어":      "슈퍼 스토어",
   };
 
@@ -235,7 +237,7 @@ function WbNoticeOverlay({ onClose, isActivated=false, onActivate }) {
         </div>
 
         {/* 채권명 */}
-        <div className="wbNoticeWbName" style={{ color:"#dedfb5", textShadow:"0 0 10px rgba(222,223,181,.70), 0 0 24px rgba(222,223,181,.35)" }}>{WB_NOTICE_DATA.name}</div>
+        <div className="wbNoticeWbName" style={{ color:"#ffffff", textShadow:"0 0 10px rgba(232,72,28,.85), 0 0 24px rgba(232,72,28,.45)" }}>{WB_NOTICE_DATA.name}</div>
 
         {/* 항목 카드 — 개인장비 → 스트라타젬 → 슈퍼스토어 순 */}
         <div className="wbNoticeScrollArea">
@@ -316,7 +318,11 @@ const DEFAULT_LOADOUT_IDS = {
 
 function normalizeItem(it) {
   const type=s(it?.type);
-  return { ...it, id:s(it?.id), type, icon:normalizeIcon({...it,type}) };
+  const id=s(it?.id);
+  // 부착물 장착형(예: LAS-22 급속 방열판)은 기본형 이미지를 사용
+  const v=getWeaponVariant(id);
+  const iconSrc = v?.isAlt ? {...it, type, id:v.baseId, icon:""} : {...it, type};
+  return { ...it, id, type, icon:normalizeIcon(iconSrc) };
 }
 
 
@@ -675,6 +681,7 @@ async function exportLoadoutPng(captureRef, selected, wbSummary=[]) {
         "카스텔란의 신조":         { bg:"#2c4658", border:"#f50301",               tc:"#dfdfe1" },
         "철갑의 민주주의":         { bg:"#41494f", border:"#262b31",               tc:"#dddac2" },
         "권위의 가늠자":           { bg:"#0e200e", border:"#4a5a32",               tc:"#dedfb5", hatch:"#4a5a32" },
+        "헬드라이버":              { bg:"#d8401a", border:"#d9d9d9",               tc:"#ffffff" },
       };
       const fallbackColors = ["#f7f352","#fb923c","#f87171","#c084fc","#60a5fa","#34d399"];
       let fbIdx = 0;
@@ -905,13 +912,25 @@ const TUTORIAL_STEPS = [
   },
 ];
 
-function TutorialOverlay({ step, onNext, onPrev, onClose }) {
+/* ── 부착물 전환 무기 1회 안내 (LAS-22 전단기 최초 선택 시) ── */
+const VARIANT_TUT_KEY = "tut_weapon_variant_shown_v1";
+function variantTutShown()   { try { return localStorage.getItem(VARIANT_TUT_KEY) === "true"; } catch { return true; } }
+function variantTutSetShown(){ try { localStorage.setItem(VARIANT_TUT_KEY, "true"); } catch {} }
+function getVariantTutSteps() {
+  return [{
+    title: "부착물 전환 무기",
+    desc: "해당 무기는 부착물에 의해 성능이 변화합니다.\n무기 이미지를 클릭/터치하고 있거나 PC는 우측 하단의 버튼을 눌러 급속 방열판으로 변경할 수 있습니다.",
+    area: "tutorialPrimarySlot",
+  }];
+}
+
+function TutorialOverlay({ step, onNext, onPrev, onClose, steps = TUTORIAL_STEPS }) {
   const [rect, setRect] = useState(null);
   const PAD = 10;
 
   useEffect(() => {
-    if (step < 0 || step >= TUTORIAL_STEPS.length) { setRect(null); return; }
-    const area = TUTORIAL_STEPS[step].area;
+    if (step < 0 || step >= steps.length) { setRect(null); return; }
+    const area = steps[step].area;
     if (!area) { setRect(null); return; } // 인트로/아웃트로: 강조 없음
     const el = document.querySelector(`.${area}`);
     if (!el) { setRect(null); return; }
@@ -926,12 +945,12 @@ function TutorialOverlay({ step, onNext, onPrev, onClose }) {
     const t2 = setTimeout(calcRect, 420);
     const t3 = setTimeout(calcRect, 700);
     return () => { clearTimeout(t1); clearTimeout(t2); clearTimeout(t3); };
-  }, [step]);
+  }, [step, steps]);
 
-  if (step < 0 || step >= TUTORIAL_STEPS.length) return null;
-  const { title, desc, image } = TUTORIAL_STEPS[step];
-  const isLast = step === TUTORIAL_STEPS.length - 1;
-  const isCenterMode = !TUTORIAL_STEPS[step].area; // 인트로/아웃트로
+  if (step < 0 || step >= steps.length) return null;
+  const { title, desc, image } = steps[step];
+  const isLast = step === steps.length - 1;
+  const isCenterMode = !steps[step].area; // 인트로/아웃트로
   const isMobileTut  = typeof window !== "undefined" && window.innerWidth <= 700;
 
   const W = window.innerWidth, H = window.innerHeight;
@@ -1005,9 +1024,10 @@ function TutorialOverlay({ step, onNext, onPrev, onClose }) {
         width:460, maxWidth:"calc(100vw - 24px)",
         display:"flex", flexDirection:"column", gap:16,
       }}>
-        {/* 진행 바 */}
+        {/* 진행 바 (단일 안내는 생략) */}
+        {steps.length > 1 && (<>
         <div style={{ display:"flex", gap:5 }}>
-          {TUTORIAL_STEPS.map((_, i) => (
+          {steps.map((_, i) => (
             <div key={i} style={{
               height:3, flex:1, borderRadius:99,
               background: i <= step ? "#fde047" : "rgba(255,255,255,.15)",
@@ -1018,8 +1038,9 @@ function TutorialOverlay({ step, onNext, onPrev, onClose }) {
         </div>
         {/* 단계 */}
         <div style={{ fontSize:11, fontWeight:700, color:"rgba(253,224,71,.65)", letterSpacing:".1em" }}>
-          STEP {step + 1} / {TUTORIAL_STEPS.length}
+          STEP {step + 1} / {steps.length}
         </div>
+        </>)}
 
         {/* 인트로/아웃트로: 이미지 + 메시지 */}
         {isCenterMode && image && (
@@ -1697,6 +1718,7 @@ export default function App() {
 
 function BuilderApp() {
   const [tutorialStep,   setTutorialStep]   = useState(-1); // -1=숨김, 0~N=진행중
+  const [variantTut,     setVariantTut]     = useState(false); // 부착물 전환 무기 1회 안내
   const [showBetaNotice, setShowBetaNotice] = useState(false);
   // 최초 접속 여부: 소지 채권 설정도, 이전 버전 필터 기록도 없음 → 소지 채권 선택 팝업 1회
   const isFirstVisitRef = useRef(null);
@@ -2190,9 +2212,12 @@ function BuilderApp() {
   }
 
   /* ── 파생 상태 ── */
+  // 목록 표시용 (부착물 장착형 제외) — 코드 해석·전환에는 전체 items 사용
+  const listItems = useMemo(()=>items.filter(it=>!isVariantAltItem(it)),[items]);
   const itemsByType = useMemo(()=>{
     const m=new Map();
     for (const it of items) {
+      if (isVariantAltItem(it)) continue; // 부착물 장착형은 선택창·무작위 목록에서 제외 (슬롯에서 전환)
       const t=it.type||"unknown";
       if (!m.has(t)) m.set(t,[]);
       m.get(t).push(it);
@@ -3113,8 +3138,32 @@ function BuilderApp() {
 
   /* ── 피커 ── */
   function openPickerFor(slotKey,slotKind,pickedId) {
-    setPicker({ open:true, slotKey, slotKind, typeKey:SLOT_TO_TYPE[slotKind]??slotKind, pickedId:pickedId??null });
+    // 부착물 장착형이 선택된 상태면 선택창에서는 기본형을 강조
+    const pid = getWeaponVariant(pickedId)?.baseId ?? pickedId;
+    setPicker({ open:true, slotKey, slotKind, typeKey:SLOT_TO_TYPE[slotKind]??slotKind, pickedId:pid??null });
   }
+
+  /* ── 부착물 전환 무기 (LAS-22 전단기: 기본 ↔ 급속 방열판) ── */
+  const itemByIdAll = useMemo(()=>new Map(items.map(it=>[String(it.id),it])),[items]);
+  function toggleWeaponVariant(slotKey="primary") {
+    setSelected(prev=>{
+      const cur=prev[slotKey];
+      const v=getWeaponVariant(cur);
+      if (!v) return prev;
+      const next=itemByIdAll.get(v.isAlt ? v.baseId : v.altId);
+      if (!next) return prev;
+      return {...prev,[slotKey]:next};
+    });
+  }
+  // 부착물 전환 무기를 처음 장착하면 1회 안내 (선택창·다른 안내가 닫힌 뒤)
+  const primaryVariant = getWeaponVariant(selected.primary);
+  useEffect(()=>{
+    if (!primaryVariant || picker.open || tutorialStep >= 0 || variantTut || activePage !== "loadout") return;
+    if (variantTutShown()) return;
+    const t = setTimeout(()=>setVariantTut(true), 450);
+    return ()=>clearTimeout(t);
+  },[primaryVariant?.baseId, picker.open, tutorialStep, variantTut, activePage]); // eslint-disable-line react-hooks/exhaustive-deps
+  function closeVariantTut() { variantTutSetShown(); setVariantTut(false); }
   function closePicker() { setPicker(p=>({...p,open:false})); }
 
   function applyPick(item) {
@@ -3130,7 +3179,12 @@ function BuilderApp() {
         return {...prev,stratagem:updated};
       });
     } else {
-      setSelected(prev=>({...prev,[sk]:item}));
+      setSelected(prev=>{
+        // 같은 무기를 다시 고르면 현재 부착물 상태(예: 급속 방열판) 유지
+        const pv=getWeaponVariant(prev[sk]), nv=getWeaponVariant(item);
+        if (pv && nv && pv.baseId===nv.baseId) return prev;
+        return {...prev,[sk]:item};
+      });
       closePicker();
     }
   }
@@ -3379,7 +3433,7 @@ function BuilderApp() {
       <nav className="topNav">
         <div className="topNavInner">
           <div className="topNavTitle">
-            SES 자기 결정의 전달자 <span className="topNavPatch">자유의 공백</span>
+            SES 자기 결정의 전달자 <span className="topNavPatch">멸망의 날개</span>
             <span className="topNavPageTabs">
               <button
                 className={`topNavTab pageTab ${activePage==="loadout"?"active":""}`}
@@ -3487,6 +3541,8 @@ function BuilderApp() {
                     onClick={()=>openPickerFor("armor","armor",selected.armor?.id)}
                     onClear={()=>clearSlot("armor")} />
                   <Slot kind="primary" def={{titleKo:"주무기"}} picked={selected.primary}
+                    className="tutorialPrimarySlot"
+                    variant={primaryVariant ? { ...primaryVariant, onToggle:()=>toggleWeaponVariant("primary") } : null}
                     onClick={()=>openPickerFor("primary","primary",selected.primary?.id)}
                     onClear={()=>clearSlot("primary")} />
                   <div className="gearSideStack">
@@ -3930,7 +3986,7 @@ function BuilderApp() {
       <OwnedItemsPopup
         open={!!wbOwnedPopup && !isLoading}
         mode={wbOwnedPopup ?? "edit"}
-        items={items}
+        items={listItems}
         allWb={allWbOptions}
         ownedWb={ownedWb}
         ownedSpecial={ownedSpecial}
@@ -3952,6 +4008,12 @@ function BuilderApp() {
             <button type="button" onClick={() => setShowBetaNotice(false)} style={{ alignSelf:"flex-end", padding:"8px 24px", borderRadius:8, background:"rgba(255,255,255,.08)", border:"1px solid rgba(255,255,255,.20)", color:"rgba(255,255,255,.75)", fontSize:13, fontWeight:700, cursor:"pointer" }}>확인</button>
           </div>
         </div>
+      )}
+
+      {/* ── 부착물 전환 무기 1회 안내 ── */}
+      {variantTut && (
+        <TutorialOverlay step={0} steps={getVariantTutSteps()}
+          onNext={closeVariantTut} onPrev={()=>{}} onClose={closeVariantTut} />
       )}
 
       {/* ── 튜토리얼 오버레이 ── */}
@@ -4006,11 +4068,11 @@ function BuilderApp() {
 
               <div className="infoBuildRow">
                 <span className="infoBuildLabel">빌드 버전</span>
-                <span className="infoBuildValue">ver 26.11.28</span>
+                <span className="infoBuildValue">ver 26.12.10</span>
               </div>
               <div className="infoBuildRow">
                 <span className="infoBuildLabel">빌드 기준 최신 업데이트</span>
-                <span className="infoBuildValue">ver 01.007.203 " Devoid of Liberty " <span className="infoSub">(자유의 공백)</span></span>
+                <span className="infoBuildValue">ver 01.008.000 " Wings of Annihilation " <span className="infoSub">(멸망의 날개)</span></span>
               </div>
 
             </div>
