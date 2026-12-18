@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { withAssetVersion, DEFAULT_ICON } from "../assetVersion";
+import { withAssetVersion, DEFAULT_ICON, RASTER_ICON_EXT } from "../assetVersion";
 
 /* ── 전쟁 채권 표시 순서 ── */
 const WB_ORDER = [
@@ -8,7 +8,7 @@ const WB_ORDER = [
   "자유의 종복","정의의 경계선","의장의 달인","법의 위력","대조군",
   "먼지 폭풍","금사 특공대","존재하지 않는 부대","공성 파괴자",
   "민주적 궤도 강하 타격대","정의로운 망령","견고한 참호 사단","외계 전문가","카스텔란의 신조",
-  "철갑의 민주주의","권위의 가늠자","헬드라이버",
+  "철갑의 민주주의","권위의 가늠자","헬드라이버","사막 군단병",
 ];
 function sortWbList(list) {
   return [...list].sort((a, b) => {
@@ -51,6 +51,7 @@ const WB_STYLES = {
   "철갑의 민주주의":        { color:"#dddac2", background:"#41494f", borderColor:"#262b31"              },
   "권위의 가늠자":          { color:"#dedfb5", background:"repeating-linear-gradient(135deg, #0e200e 0px, #0e200e 6px, #4a5a32 6px, #4a5a32 8px)", borderColor:"#4a5a32", textShadow:"0 0 4px #0e200e, 0 0 2px #0e200e" },
   "헬드라이버":              { color:"#ffffff", background:"linear-gradient(180deg, #ee5a24 0%, #c0300f 100%)", borderColor:"#d9d9d9", textShadow:"0 0 4px #5a1504, 0 0 2px #5a1504" },
+  "사막 군단병":            { color:"#e6cf8a", background:"#3b342c", borderColor:"#d4af37" }, // 전설 채권 — 금색 테두리
 };
 function getWbFilterStyle(wb, active) {
   const st = WB_STYLES[wb];
@@ -247,11 +248,11 @@ function lsGet(key) { try { const r=localStorage.getItem(key); return r?JSON.par
 function lsSet(key, val) { try { localStorage.setItem(key,JSON.stringify(val)); } catch {} }
 
 /* ── sheet 기반 단일 확장자 결정 ──
- * stratagem → .svg 단일 / 그 외 → .png 단일
+ * stratagem → .svg 단일 / 그 외 → RASTER_ICON_EXT(.webp) 단일
  */
 const PNG_TEMP_STRATAGEM_IDS = new Set([]); // .svg 파일 준비 완료 항목은 여기서 제거
 function resolveExt(sheet, id) {
-  if (String(sheet || "").toLowerCase() !== "stratagem") return ".png";
+  if (String(sheet || "").toLowerCase() !== "stratagem") return RASTER_ICON_EXT; // 방어구·무기: webp
   if (id && PNG_TEMP_STRATAGEM_IDS.has(String(id))) return ".png";
   return ".svg";
 }
@@ -267,7 +268,7 @@ function ItemIcon({ item, style={} }) {
     const raw = s(it?.icon);
     const base = raw
       ? (/^https?:\/\//i.test(raw) ? raw : raw.startsWith("/") ? raw : `/${raw}`)
-      : (() => { const id=s(it?.id); if(!id) return DEFAULT_ICON; const folder=sheet||"misc"; return `/icons/${folder}/${id}.png`; })();
+      : (() => { const id=s(it?.id); if(!id) return DEFAULT_ICON; const folder=sheet||"misc"; return `/icons/${folder}/${id}${RASTER_ICON_EXT}`; })();
     return forceExt(base, ext);
   };
   const primary = resolve(item);

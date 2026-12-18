@@ -4,6 +4,7 @@
 
 import { useState } from "react";
 import { withAssetVersion } from "./assetVersion";
+import { getSupportClass, SUPPORT_CLASS_AT } from "./loadoutShared";
 
 const s = (v) => String(v ?? "").trim();
 const getSubType  = (it) => s(it?.subType ?? it?.subtype ?? "");
@@ -17,6 +18,7 @@ const REINFORCE_EXCEPTION_IDS = new Set([
   "st_sw_las98","st_sw_las99","st_sw_gr8","st_sw_mg206",
   "st_sw_arc3","st_sw_rl77","st_sw_mls4x","st_sw_faf14",
   "st_sw_rs422","st_sw_stax3","st_sw_s11","st_sw_ms11","st_sw_m1000",
+  "pr_en_las22","pr_en_ce96", // 26.12.18 — LAS-22 전단기, CE-96 라스건 (반동 감소 미적용)
 ]);
 
 const PASSIVE_GRENADE   = new Set(["공병 키트","통합 폭발물","충격 방지 패드, 척탄병"]);
@@ -48,52 +50,33 @@ const DEFENSE_SUBTYPES    = new Set(["센트리","거치포","배치형"]);
 // 배낭(Ergo=장비)과 탑승물(Ergo=탑승물)은 layer2(지원무기) 합산에 포함
 const SUPPORT_SUBTYPES    = new Set(["지원무기","일회용 지원무기","지원배낭 무기","배낭","탑승물"]);
 
-/* ── requirement 시트 데이터 (하드코딩) ── */
-const REQUIREMENT_DATA = [
-  { race:"테르미니드", faction:"일반",              vsHorde:10, vsTarget:5,  antiTank:5,  demolitionNum:11, stability:10, special:null },
-  { race:"테르미니드", faction:"헌터/파운서",        vsHorde:12, vsTarget:3,  antiTank:4,  demolitionNum:11, stability:11, special:null },
-  { race:"테르미니드", faction:"너싱/바일 스퓨어",   vsHorde:8,  vsTarget:7,  antiTank:4,  demolitionNum:11, stability:7,  special:null },
-  { race:"테르미니드", faction:"하이브 가드",        vsHorde:9,  vsTarget:7,  antiTank:8,  demolitionNum:11, stability:7,  special:null },
-  { race:"테르미니드", faction:"바일 변종",          vsHorde:12, vsTarget:6,  antiTank:6,  demolitionNum:11, stability:8,  special:null },
-  { race:"테르미니드", faction:"프레데터 변종",      vsHorde:14, vsTarget:5,  antiTank:4,  demolitionNum:11, stability:12, special:null },
-  { race:"테르미니드", faction:"스포어 버스트 변종", vsHorde:15, vsTarget:7,  antiTank:8,  demolitionNum:11, stability:12, special:null },
-  { race:"테르미니드", faction:"하이브 월드",        vsHorde:13, vsTarget:10, antiTank:15, demolitionNum:13, stability:13, special:null },
-  { race:"오토마톤",   faction:"일반",              vsHorde:8,  vsTarget:7,  antiTank:5,  demolitionNum:6,  stability:8,  special:"건쉽" },
-  { race:"오토마톤",   faction:"트루퍼/스트라이더",  vsHorde:10, vsTarget:6,  antiTank:4,  demolitionNum:6,  stability:8,  special:null },
-  { race:"오토마톤",   faction:"트루퍼/데버스테이터",vsHorde:9,  vsTarget:9,  antiTank:4,  demolitionNum:6,  stability:9,  special:null },
-  { race:"오토마톤",   faction:"데버스테이터",       vsHorde:7,  vsTarget:10, antiTank:4,  demolitionNum:6,  stability:9,  special:null },
-  { race:"오토마톤",   faction:"버서커/헐크",        vsHorde:10, vsTarget:7,  antiTank:6,  demolitionNum:6,  stability:10, special:null },
-  { race:"오토마톤",   faction:"헐크 급증",          vsHorde:6,  vsTarget:10, antiTank:12, demolitionNum:6,  stability:12, special:null },
-  { race:"오토마톤",   faction:"탱크",              vsHorde:6,  vsTarget:8,  antiTank:8,  demolitionNum:6,  stability:8,  special:null },
-  { race:"오토마톤",   faction:"중장갑(워스트/팩스)", vsHorde:8,  vsTarget:9,  antiTank:10, demolitionNum:6,  stability:12, special:null },
-  { race:"오토마톤",   faction:"소각대",             vsHorde:10, vsTarget:7,  antiTank:8,  demolitionNum:6,  stability:11, special:null },
-  { race:"오토마톤",   faction:"제트 여단",          vsHorde:7,  vsTarget:8,  antiTank:6,  demolitionNum:6,  stability:10, special:null },
-  { race:"오토마톤",   faction:"사이보그",           vsHorde:13, vsTarget:12, antiTank:15, demolitionNum:6,  stability:13, special:null },
-  { race:"오토마톤",   faction:"팩토리 월드",        vsHorde:14, vsTarget:12, antiTank:15, demolitionNum:5,  stability:13, special:null },
-  { race:"일루미닛",   faction:"무분별한 대중(무권자)",vsHorde:10, vsTarget:5,  antiTank:3,  demolitionNum:4,  stability:6,  special:"스팅레이" },
-  { race:"일루미닛",   faction:"적임자(오버시어)",   vsHorde:13, vsTarget:12, antiTank:8,  demolitionNum:4,  stability:10, special:null },
-];
-
 // 종족 기본 이미지 (폴백용)
 const RACE_BASE_IMG = {
   "테르미니드": "/icons/race/terminid.svg",
   "오토마톤":   "/icons/race/automaton.svg",
   "일루미닛":   "/icons/race/Illuminate.svg",
 };
-// 팩션(spawnTable)별 이미지 — 없으면 종족 기본 이미지 사용
+// 서브 팩션(faction) · 특수 개체(special) 아이콘 — 키는 Req. 시트 name 열과 같아야 함
+// 없으면 헤더에서 생략 (선택한 항목 중 아이콘이 하나도 없으면 종족 기본 이미지)
 const FACTION_IMG = {
-  "프레데터 변종":    "/icons/race/ter_pred.svg",
+  // 테르미니드
+  "커스틱 변종":        "/icons/race/ter_cust.svg",
+  "프레데터 변종":      "/icons/race/ter_pred.svg",
   "스포어 버스트 변종": "/icons/race/ter_sprb.svg",
-  "럽처 변종":       "/icons/race/ter_rup.svg",
-  "소각대":          "/icons/race/auto_incorp.svg",
-  "제트 여단":       "/icons/race/auto_jetb.svg",
-  "사이보그":        "/icons/race/auto_cybrg.svg",
-  "무분별한 대중":          "/icons/race/illu_mndless.svg",
-  "무분별한 대중(무권자)":   "/icons/race/illu_mndless.svg",
-  "적임자":                 "/icons/race/illu_appro.svg",
-  "적임자(오버시어)":        "/icons/race/illu_appro.svg",
-  "보트 스내처":            "/icons/race/illu_vs.svg",
-  "하이브 월드":            "/icons/race/ter_hw.svg",
+  "럽처 변종":          "/icons/race/ter_rup.svg",
+  "녹셔스 변종":        "/icons/race/ter_nox.svg",
+  "드래곤로치":         "/icons/race/ter_drg.svg",   // special
+  "하이브로드":         "/icons/race/ter_hvl.svg",   // special (기존 ter_hw.svg → ter_hvl.svg)
+  // 오토마톤
+  "소각대":             "/icons/race/auto_incorp.svg",
+  "제트 여단":          "/icons/race/auto_jetb.svg",
+  "사이보그":           "/icons/race/auto_cybrg.svg",
+  "본넷 편대":          "/icons/race/auto_botnet.svg", // special
+  // 일루미닛
+  "침공 함대":          "/icons/race/illu_invs.svg",
+  "무분별한 대중":      "/icons/race/illu_mndless.svg",
+  "적임자":             "/icons/race/illu_appro.svg",
+  "보트 스내처":        "/icons/race/illu_vs.svg",
 };
 // 종족 아이콘 컴포넌트 (이미지, size px)
 function RaceIcon({ race, faction, size = 16 }) {
@@ -132,7 +115,9 @@ const anyHasTrait = (items, ...traits) => items.some(it => hasTrait(it, ...trait
 /* ══════════════════════════════════════════════════════
    수치 계산 함수
    ══════════════════════════════════════════════════════ */
-export function calcRadarLayers(selected, raceHint = "") {
+export function calcRadarLayers(selected, raceHint = "", opts = {}) {
+  // opts.atBonusIds: 대전차 값에 +1 (배수 미적용)을 줄 아이템 id Set — 선택한 팩션/특수 개체에 따라 결정
+  const atBonusIds = opts.atBonusIds ?? null;
   if (!selected) return {
     layers:[], rangeInfo:[], hasStrongDemo:false, maxStrongDemo:0,
     hasDemolition:false, totalDemoNum:0, allStratsSelected:false,
@@ -154,14 +139,15 @@ export function calcRadarLayers(selected, raceHint = "") {
   /* GAS 전달 키: vsHorde, vsTarget, vsAntitank, demo, stability, stabilityBonus, minRange */
   function getItemStats(it) {
     if (!it) return { vsHorde:0, vsTarget:0, vsAntitank:0, demo:false, demoNum:0, stab:0, minRange:0 };
+    const k = it._envScale ?? 1; // 작전 환경 배율 (대도시 궤도 = 0.5)
     return {
-      vsHorde:    num(it.vsHorde    ?? 0),
-      vsTarget:   num(it.vsTarget   ?? 0),
-      vsAntitank: num(it.vsAntitank ?? 0),
+      vsHorde:    num(it.vsHorde    ?? 0) * k,
+      vsTarget:   num(it.vsTarget   ?? 0) * k,
+      vsAntitank: num(it.vsAntitank ?? 0) * k,
       demo:       num(it.demo ?? 0) > 0,
-      demoNum:    num(it.demoAmount ?? it.demoNum ?? 0),
-      stab:       num(it.stability  ?? it.stablity ?? 0),
-      minRange:   num(it.minRange   ?? 0),
+      demoNum:    num(it.demoAmount ?? it.demoNum ?? 0) * k,
+      stab:       num(it.stability  ?? it.stablity ?? 0) * k,
+      minRange:   num(it.minRange   ?? 0) * k,
     };
   }
 
@@ -219,6 +205,11 @@ export function calcRadarLayers(selected, raceHint = "") {
         if (REINFORCE_EXCEPTION_IDS.has(s(it?.id))) continue;
         if (num(it?.range ?? 0) >= 3) passiveStabilityBonus += 1;
       }
+      break;
+
+    // 개인 방어막 — 안정성 +2 (26.12.18)
+    case "개인 방어막":
+      passiveStabilityBonus += 2;
       break;
 
     // 4. 민주주의의 가호 — B-100 선택 시 +1.5
@@ -439,9 +430,11 @@ export function calcRadarLayers(selected, raceHint = "") {
     let total = 0;
     for (const it of items.filter(Boolean)) {
       const v = num(it?.vsAntitank ?? 0);
-      if      (v >= 3) total += v * 3;
-      else if (v >= 2) total += v * 2;
-      else             total += v; // 1이하 고정
+      const k = it?._envScale ?? 1; // 작전 환경 배율 — 등급은 원래 값 기준, 기여분만 배율 적용
+      if      (v >= 3) total += v * 3 * k;
+      else if (v >= 2) total += v * 2 * k;
+      else             total += v * k; // 1이하 고정
+      if (atBonusIds?.has(s(it?.id ?? ""))) total += 1 * k; // 팩션/특수 개체 보너스 — 배수 미적용
     }
     return total;
   }
@@ -462,7 +455,7 @@ export function calcRadarLayers(selected, raceHint = "") {
   // vsAntitank — 새 배율 적용
   const layer1_raw_items = [primary, secondary, throwable].filter(Boolean);
   const layer1_raw_antitank_raw = layer1_raw_items.reduce((s, it) => s + num(it?.vsAntitank ?? 0), 0);
-  const gearVsAntitank = Math.min(calcAntitankScore(layer1_raw_items), MAX_VAL);
+  const gearVsAntitank = Math.min(calcAntitankScore(layer1_raw_items), SCORE_CAP);
 
   // 난전 수행 보너스 — weaponType별 세분화 + vsHorde÷2
   for (const it of [primary, secondary].filter(Boolean)) {
@@ -591,7 +584,7 @@ export function calcRadarLayers(selected, raceHint = "") {
   // (레이어2=지원무기/배낭/탑승물, 레이어3=공격, 레이어4=방어)
   let supStabBonus = 0, atkStabBonus = 0, defStabBonus = 0;
   for (const it of strats) {
-    const bonus = num(it.stabilityBonus ?? 0);
+    const bonus = num(it.stabilityBonus ?? 0) * (it._envScale ?? 1);
     if (!bonus) continue;
     const sub = getSubType(it);
     if (SUPPORT_SUBTYPES.has(sub)) supStabBonus += bonus;
@@ -607,7 +600,7 @@ export function calcRadarLayers(selected, raceHint = "") {
 
   // vsAntitank — 새 배율: 지원무기 원본값 추가 후 재계산
   const allLayer2Items = [...layer1_raw_items, ...supCandidates];
-  const supVsAntitankScaled = Math.min(calcAntitankScore(allLayer2Items), MAX_VAL);
+  const supVsAntitankScaled = Math.min(calcAntitankScore(allLayer2Items), SCORE_CAP);
 
   const layer2 = {
     vsHorde:    layer1.vsHorde    + supVsHorde,
@@ -641,7 +634,7 @@ export function calcRadarLayers(selected, raceHint = "") {
   const layer3 = {
     vsHorde:    layer2.vsHorde    + atkVsHorde    + eagleMax.vsHorde,
     vsTarget:   layer2.vsTarget   + atkVsTarget   + eagleMax.vsTarget,
-    vsAntitank: Math.min(calcAntitankScore(atkTotalItems), MAX_VAL),
+    vsAntitank: Math.min(calcAntitankScore(atkTotalItems), SCORE_CAP),
     demolition: layer2.demolition + atkDemoNum    + eagleMax.demoNum,
     stability:  layer2.stability  + atkStab       + eagleMax.stab + atkStabBonus,
     minRange:   layer2.minRange,
@@ -662,7 +655,7 @@ export function calcRadarLayers(selected, raceHint = "") {
   const layer4 = {
     vsHorde:    layer3.vsHorde    + defVsHorde,
     vsTarget:   layer3.vsTarget   + defVsTarget,
-    vsAntitank: Math.min(calcAntitankScore(defTotalItems), MAX_VAL),
+    vsAntitank: Math.min(calcAntitankScore(defTotalItems), SCORE_CAP),
     demolition: layer3.demolition + defDemoNum,
     stability:  layer3.stability  + defStab + defStabBonus,
     minRange:   layer3.minRange   + defMinRange,
@@ -899,22 +892,57 @@ const AXIS_TOOLTIP = {
 };
 
 const AXES = [
-  { key:"stability",  label:"안정성",      maxVal:15 },
-  { key:"vsHorde",    label:"대물량",      maxVal:15 },
-  { key:"vsAntitank", label:"대전차",      maxVal:15 },
+  { key:"stability",  label:"안정성",      maxVal:10 },
+  { key:"vsHorde",    label:"대물량",      maxVal:10 },
+  { key:"vsAntitank", label:"대전차",      maxVal:10 },
   { key:"minRange",   label:"난전 수행",   maxVal:10 },
-  { key:"vsTarget",   label:"원거리 대응", maxVal:15 },
+  { key:"vsTarget",   label:"원거리 대응", maxVal:10 },
 ];
 const N = AXES.length;
-const MAX_VAL = 15; // 기본 최대값 (폴백)
+const MAX_VAL = 10;   // 그래프 축 기본 최대값 (26.12.18 — 10으로 통일, 요구 수치가 10을 넘으면 그 축만 요구 수치까지 확장)
+const SCORE_CAP = 15; // 로드아웃 점수 계산 상한 (기존 15 유지 — 축 최대값과 별개)
+
+/* ── 작전 환경 (26.12.18) ──
+ * 선택한 환경에서 제한되는 스트라타젬이 올려준 점수를 레이더에서 점멸 강조 + 설명 표시
+ * (요구 수치는 환경과 무관하게 그대로) */
+const ENV_OPTIONS = [
+  { key:"야전",        label:"일반(야전)",  races:null },
+  { key:"대도시",      label:"대도시",      races:null },
+  { key:"메가 팩토리", label:"메가 팩토리", races:["오토마톤"] },
+  { key:"하이브 월드", label:"하이브 월드", races:["테르미니드"] },
+];
+const ENV_RULES = {
+  "대도시":      { subs:["궤도"], reason:"궤도 투입 패널티", factor:0.5, // 사용 불가가 아니라 수치 절반
+                   desc:"구축함이 사격 가능한 위치로 이동해야 하므로 궤도 폭격의 투입 시간이 길어질 수 있습니다.",
+                   effect:"궤도 스트라타젬 수치 50% 적용" },
+  "메가 팩토리": { subs:["이글"], reason:"이글 투입 패널티",
+                   desc:"메가 팩토리 구역 내의 대공포로 인해 이글 스트라타젬의 사용이 제한됩니다.",
+                   effect:"이글 스트라타젬 수치 제외" },
+  "하이브 월드": { subs:["이글","궤도","센트리","거치포","배치형","일회용 지원무기"],
+                   reason:"헬포드 투하 및 화력 지원 불가",
+                   desc:"동굴 내부에서 헬포드 투하 및 화력 지원 불가",
+                   effect:"이글·궤도·방어 스트라타젬·일회용 지원무기 수치 제외" },
+};
+const ENV_DEFENSE_NOTE = "방어 스트라타젬은 임무 유형에 따라 제한될 수 있습니다.";
+// 팩션/특수 개체 선택 시 대전차 값 +1 (배수 미적용) 받는 아이템
+const AT_BONUS_BY_SELECTION = {
+  // 하이브로드: 이글 기총소사, 궤도 개틀링 폭격, C4 팩, 애국자/해방자/벌목꾼 엑소슈트
+  "하이브로드": ["st_eag_sr","st_orb_gb","st_sw_c4","st_vh_exo45","st_vh_exo49","st_vh_exo51"],
+  // 사이보그: 이글 기총소사, C4 팩, 솔로 사일로
+  "사이보그":   ["st_eag_sr","st_sw_c4","st_sw_ms11"],
+};
+// 팩션 중복 선택이 가능한 종족 (오토마톤·일루미닛은 여러 서브 팩션이 함께 점거하는 경우가 있음)
+const MULTI_FACTION_RACES = new Set(["오토마톤","일루미닛"]);
+// SVG 폴리곤 좌표 문자열 → path 문자열 (환경 제한 영역을 evenodd 링으로 그릴 때 사용)
+const polyPath = (pts) => "M" + pts.split(" ").join(" L") + " Z";
 
 function polarToXY(cx, cy, r, idx) {
   const angle = (Math.PI * 2 * idx / N) - Math.PI / 2;
   return { x: cx + r * Math.cos(angle), y: cy + r * Math.sin(angle) };
 }
-function makePolygonPoints(cx, cy, maxR, data) {
+function makePolygonPoints(cx, cy, maxR, data, axMaxMap = null) {
   return AXES.map((ax, i) => {
-    const axMax = ax.maxVal ?? MAX_VAL;
+    const axMax = axMaxMap?.[ax.key] ?? ax.maxVal ?? MAX_VAL;
     const v = Math.min(num(data[ax.key] ?? 0), axMax);
     const p = polarToXY(cx, cy, (v / axMax) * maxR, i);
     return `${p.x},${p.y}`;
@@ -933,9 +961,23 @@ function getErgoStyle(label, upgraded) {
 
 export default function LoadoutRadarChart({ selected, requirements = [], flyingEnemies = [], structures = [] }) {
   const [selectedRace,    setSelectedRace]    = useState(null);
-  const [selectedFaction, setSelectedFaction] = useState(null);
+  const [selectedFactions, setSelectedFactions] = useState([]);   // base 또는 faction 이름 목록
+  const [selectedTable,    setSelectedTable]    = useState(null); // table 이름 (제외되면 자동 대체)
+  const [selectedSpecials, setSelectedSpecials] = useState([]);   // special 이름 목록
+  const [selectedEnv,      setSelectedEnv]      = useState("야전");
+  const [penaltyOpen,      setPenaltyOpen]      = useState(false); // 권장 수치 카드 ! 버튼 설명
   const [axisTooltip, setAxisTooltip] = useState(null); // { key, x, y }
   const [showAllTooltip, setShowAllTooltip] = useState(false); // 모바일 전체 툴팁
+
+  // 팩션/특수 개체별 대전차 보너스 (+1, 배수 미적용) — 해당 항목을 선택했을 때만
+  const atBonusIds = (() => {
+    const ids = new Set();
+    if (selectedRace === "테르미니드" && selectedSpecials.includes("하이브로드"))
+      AT_BONUS_BY_SELECTION["하이브로드"].forEach(id => ids.add(id));
+    if (selectedRace === "오토마톤" && selectedFactions.includes("사이보그"))
+      AT_BONUS_BY_SELECTION["사이보그"].forEach(id => ids.add(id));
+    return ids.size ? ids : null;
+  })();
 
   const {
     layers, rangeInfo,
@@ -944,7 +986,7 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
     allStratsSelected,
     mobilityTotal, mobilityBase, mobilityPassive, mobilityStrat,
     demoItems,
-  } = calcRadarLayers(selected, selectedRace ?? "");
+  } = calcRadarLayers(selected, selectedRace ?? "", { atBonusIds });
 
   // 방어구 패시브 (컴포넌트 스코프)
   const armorPassive = s(selected.armor?.passive ?? "");
@@ -969,6 +1011,10 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
     const isSup    = slot === "지원무기";
     const isWeapon = isPri || isSec || isSup; // 주/보조/지원 공통
 
+    /* ── 폭발 피해 감소 예외 (폭발성/플라즈마 태그가 있어도 미적용) ──
+     * sp_g123: G-123 열 수류탄, sw_bom30: BOM-30 암석 연소기 (26.12.18) */
+    const EXPLOSIVE_DR_EXCLUDE_IDS = ["sp_g123","sw_bom30"];
+
     /* ── 반동 감소 블랙리스트 / 화이트리스트 ── */
     const RANGE_RECOIL_BL_SUBTYPES = new Set(["일회용 지원무기", "배낭", "탑승물"]);
     const RANGE_RECOIL_BL_IDS = new Set([
@@ -978,6 +1024,7 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
       "st_sw_las99","st_sw_faf14","st_sw_rs422","st_sw_stax3","st_sw_tx41",
       "st_sw_cqc1","st_sw_plas45","st_sw_s11","st_sw_cqc9","st_sw_c4",
       "st_sw_cqc20","st_sw_bflam80","st_ep_at12",
+      "pr_en_las22","pr_en_ce96", // 26.12.18 — LAS-22 전단기, CE-96 라스건
     ]);
     const RANGE_RECOIL_WL_IDS = new Set(["st_sw_mls4x","st_sw_mgx42"]);
     function canApplyRangeRecoil() {
@@ -989,7 +1036,7 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
 
     /* ── 강화 ──────────────────────────────────── */
     if (armorPassive === "강화") {
-      if ((traits.includes("폭발성") || traits.includes("플라즈마")) && !id.includes("sp_g123"))
+      if ((traits.includes("폭발성") || traits.includes("플라즈마")) && !EXPLOSIVE_DR_EXCLUDE_IDS.some(x => id.includes(x)))
         notes.push(pos2("폭발 피해 감소"));
       if (isWeapon && canApplyRangeRecoil()) notes.push(pos("반동 감소"));
     }
@@ -1110,13 +1157,13 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
     }
     /* ── 충격 방지 패드, 척탄병 ────────────────── */
     if (armorPassive === "충격 방지 패드, 척탄병") {
-      if ((traits.includes("폭발성") || traits.includes("플라즈마")) && !id.includes("sp_g123"))
+      if ((traits.includes("폭발성") || traits.includes("플라즈마")) && !EXPLOSIVE_DR_EXCLUDE_IDS.some(x => id.includes(x)))
         notes.push(pos2("폭발 피해 감소"));
       if (isThrow) notes.push(pos("최대 소지수"), pos("초기 보유량"));
     }
     /* ── 충격 방지 패드, 위험물 ─────────────────── */
     if (armorPassive === "충격 방지 패드, 위험물") {
-      if ((traits.includes("폭발성") || traits.includes("플라즈마")) && !id.includes("sp_g123"))
+      if ((traits.includes("폭발성") || traits.includes("플라즈마")) && !EXPLOSIVE_DR_EXCLUDE_IDS.some(x => id.includes(x)))
         notes.push(pos2("폭발 피해 감소"));
       if (traits.includes("가스") && !id.includes("sp_p35"))
         notes.push(pos("가스 피해 감소"));
@@ -1124,7 +1171,7 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
     }
     /* ── 충격 방지 패드, 강화 버전 ──────────────── */
     if (armorPassive === "충격 방지 패드, 강화 버전") {
-      if ((traits.includes("폭발성") || traits.includes("플라즈마")) && !id.includes("sp_g123"))
+      if ((traits.includes("폭발성") || traits.includes("플라즈마")) && !EXPLOSIVE_DR_EXCLUDE_IDS.some(x => id.includes(x)))
         notes.push(pos2("폭발 피해 감소"));
     }
     return notes;
@@ -1142,7 +1189,7 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
   // 방어구 포함 뭐든 선택되면 그래프 표시
   const hasAny = selected && Object.values(selected).some(v => v != null);
 
-  // requirements DB 데이터를 기존 REQUIREMENT_DATA 형태로 변환
+  // requirements DB 데이터(Req. 시트) 숫자 파싱 헬퍼
   // "10(8)" 같은 혼합 표기에서 앞 숫자만 파싱
   function parseReqNum(v) {
     if (v === null || v === undefined || v === "") return 0;
@@ -1151,30 +1198,134 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
     return match ? Number(match[1]) : 0;
   }
 
-  const reqDataNorm = requirements.map(r => ({
-    race:          String(r.faction      ?? ""),
-    faction:       String(r.spawnTable   ?? ""),
-    vsHorde:       parseReqNum(r.vsHorde),
-    vsTarget:      parseReqNum(r.vsTarget),
-    antiTank:      parseReqNum(r.vsAntitank),
+  // 음수 허용 (table 보정값에 -1 등이 있음)
+  function parseReqSigned(v) {
+    if (v === null || v === undefined || v === "") return 0;
+    const m = String(v).trim().match(/^-?\d+(\.\d+)?/);
+    return m ? Number(m[0]) : 0;
+  }
+  const splitList = (v) => String(v ?? "").split(/[,，、\n]/).map(x => x.trim()).filter(Boolean);
+  const normName  = (v) => String(v ?? "").replace(/\s+/g, ""); // 공백(띄어쓰기·줄바꿈·NBSP) 무시 비교용
+
+  // Req. 시트(26.12.18~): race | type(base/faction/special/table) | name | 수치… | excludeTables | flying | note
+  // type 열이 없으면 예전 requirement(Fix) 형식 → 각 행을 faction으로 취급 (GAS 전환 전 호환용)
+  const isNewReqFormat = requirements.some(r => s(r?.type) !== "");
+  const reqRows = requirements.map(r => ({
+    race:          s(isNewReqFormat ? r.race : r.faction),
+    type:          isNewReqFormat ? s(r.type).toLowerCase() : "faction",
+    name:          s(isNewReqFormat ? r.name : r.spawnTable),
+    vsHorde:       parseReqSigned(r.vsHorde),
+    vsTarget:      parseReqSigned(r.vsTarget),
+    antiTank:      parseReqSigned(r.vsAntitank),
+    stability:     parseReqSigned(r.stability),
+    minRange:      parseReqSigned(r["min.range"] ?? r["min.Range"]),
     demolitionNum: parseReqNum(r["demo.amount"]),
-    stability:     parseReqNum(r.stability),
-    minRange:      parseReqNum(r["min.Range"]),
     hardDemo:      parseReqNum(r.hardDemo),
-    note:          String(r.note        ?? ""),
-  }));
+    excludeTables: splitList(r.excludeTables),
+    flying:        s(r.flying),
+    note:          s(r.note),
+  })).filter(r => r.race && r.name);
 
-  const reqData = (selectedFaction && selectedRace)
-    ? reqDataNorm.find(r => r.faction === selectedFaction && r.race === selectedRace)
+  const raceRows    = selectedRace ? reqRows.filter(r => r.race === selectedRace) : [];
+  const baseRows    = raceRows.filter(r => r.type === "base");
+  const factionRows = raceRows.filter(r => r.type === "faction");
+  const specialRows = raceRows.filter(r => r.type === "special");
+  const tableRows   = raceRows.filter(r => r.type === "table");
+  const isMultiFaction = MULTI_FACTION_RACES.has(selectedRace);
+
+  const activeFactionRows = [...baseRows, ...factionRows].filter(r => selectedFactions.includes(r.name));
+  const activeSpecialRows = specialRows.filter(r => selectedSpecials.includes(r.name));
+  // 선택한 팩션들이 제외하는 테이블은 모두 합쳐서 제외
+  const excludedTables  = new Set(activeFactionRows.flatMap(r => r.excludeTables).map(normName));
+  const availableTables = tableRows.filter(r => !excludedTables.has(normName(r.name)));
+  const activeTableRow  = availableTables.find(r => r.name === selectedTable)
+    ?? availableTables.find(r => r.name === "일반")
+    ?? availableTables[0] ?? null;
+
+  // 최종 요구 수치 = (base 또는 faction — 여럿이면 축별 최대) + table + special 합
+  // demo.amount / hardDemo 는 합산하지 않고 선택 항목 중 최대값
+  const reqData = activeFactionRows.length === 0 ? null : (() => {
+    const out = {};
+    for (const k of ["vsHorde","vsTarget","antiTank","stability","minRange"]) {
+      const fac = Math.max(...activeFactionRows.map(r => r[k]));
+      const tbl = activeTableRow ? activeTableRow[k] : 0;
+      const sp  = activeSpecialRows.reduce((acc, r) => acc + r[k], 0);
+      out[k] = Math.max(0, fac + tbl + sp);
+    }
+    const demoRows = [...activeFactionRows, ...activeSpecialRows];
+    out.demolitionNum = Math.max(0, ...demoRows.map(r => r.demolitionNum));
+    out.hardDemo      = Math.max(0, ...demoRows.map(r => r.hardDemo));
+    const tblLabel = activeTableRow && activeTableRow.name !== "일반" ? activeTableRow.name : null;
+    out.faction = [activeFactionRows.map(r => r.name).join(" + "), tblLabel,
+      ...activeSpecialRows.map(r => r.name)].filter(Boolean).join(" · ");
+    // 헤더 아이콘: 선택한 서브 팩션 + 특수 개체 중 이미지가 있는 것 전부 (없으면 종족 기본 아이콘)
+    out.iconNames = [...activeFactionRows.filter(r => r.type === "faction"), ...activeSpecialRows]
+      .map(r => r.name).filter(n => FACTION_IMG[n]);
+    out.notes = [...activeFactionRows, activeTableRow, ...activeSpecialRows]
+      .filter(r => r && r.note).map(r => ({ name:r.name, note:r.note }));
+    return out;
+  })();
+
+  // 요구 수치 축 데이터 + 축별 그래프 최대값 (기본 10, 요구 수치가 10을 넘으면 그 값)
+  const reqAxesAll = reqData ? {
+    stability:  reqData.stability,
+    vsHorde:    reqData.vsHorde,
+    vsAntitank: reqData.antiTank,
+    minRange:   reqData.minRange,
+    vsTarget:   reqData.vsTarget,
+  } : null;
+  const axisMax = {};
+  AXES.forEach(ax => { axisMax[ax.key] = Math.max(ax.maxVal ?? MAX_VAL, num(reqAxesAll?.[ax.key] ?? 0)); });
+
+  // 종족 선택 시 기본값: base(일반) + 기본 테이블, 환경은 해당 종족에서 고를 수 없으면 야전으로
+  function selectRace(race) {
+    setSelectedRace(race);
+    const rows = race ? reqRows.filter(r => r.race === race) : [];
+    const base = rows.find(r => r.type === "base");
+    setSelectedFactions(base ? [base.name] : []);
+    setSelectedTable(null);
+    setSelectedSpecials([]);
+    setPenaltyOpen(false);
+    const env = ENV_OPTIONS.find(e => e.key === selectedEnv);
+    if (!race || (env?.races && !env.races.includes(race))) setSelectedEnv("야전");
+  }
+  function toggleFaction(row) {
+    const baseName = baseRows[0]?.name;
+    const isActive = selectedFactions.includes(row.name);
+    if (row.type === "base") { setSelectedFactions([row.name]); return; }
+    let next;
+    if (isMultiFaction) {
+      const cur = selectedFactions.filter(n => factionRows.some(f => f.name === n)); // base 제외
+      next = isActive ? cur.filter(n => n !== row.name) : [...cur, row.name];
+    } else {
+      next = isActive ? [] : [row.name];
+    }
+    if (next.length === 0 && baseName) next = [baseName];
+    setSelectedFactions(next);
+  }
+
+  // ── 작전 환경: 제한 스트라타젬을 뺀 레이어를 한 번 더 계산해 차이를 구함 ──
+  const envOptions = ENV_OPTIONS.filter(e => !e.races || e.races.includes(selectedRace));
+  const envRule = selectedRace && selectedEnv !== "야전" && envOptions.some(e => e.key === selectedEnv)
+    ? ENV_RULES[selectedEnv] : null;
+  const isEnvRestricted = (it) => !!(envRule && it && envRule.subs.includes(getSubType(it)));
+  const envRestrictedItems = envRule ? (selected?.stratagem || []).filter(isEnvRestricted) : [];
+  const envHasDefense = envRestrictedItems.some(it => DEFENSE_SUBTYPES.has(getSubType(it)));
+  // factor 0 = 제외, 0.5 = 수치 절반(대도시 궤도)
+  const envFactor = envRule?.factor ?? 0;
+  const envLayers = envRestrictedItems.length > 0
+    ? calcRadarLayers({ ...selected, stratagem:(selected.stratagem || []).map(it =>
+        !isEnvRestricted(it) ? it : envFactor > 0 ? { ...it, _envScale:envFactor } : null) },
+        selectedRace ?? "", { atBonusIds }).layers
     : null;
-
-  // 비행형 적 대응 데이터 — race(종족) 기준으로 매핑
-  // excludeSpawnTables: 해당 spawnTable에서는 비행형 적 미등장
-  const flyingConfig = {
-    "테르미니드": { name:"슈리커",  av:0, reqRange:2, excludeSpawnTables: new Set() },
-    "오토마톤":   { name:"건쉽",    av:3, reqRange:3, excludeSpawnTables: new Set() },
-    "일루미닛":   { name:"스팅레이", av:3, reqRange:3, excludeSpawnTables: new Set(["무분별한 대중","적임자","보트 스내처"]) },
-  };
+  const topOf = (ls, k) => Math.max(0, ...ls.map(l => num(l.data[k] ?? 0)));
+  const envFull = {}, envRest = {}, envDelta = {};
+  AXES.forEach(ax => {
+    envFull[ax.key]  = topOf(layers, ax.key);
+    envRest[ax.key]  = envLayers ? Math.round(Math.min(envFull[ax.key], topOf(envLayers, ax.key)) * 10) / 10 : envFull[ax.key];
+    envDelta[ax.key] = envFull[ax.key] - envRest[ax.key];
+  });
+  const envLabel = ENV_OPTIONS.find(e => e.key === selectedEnv)?.label ?? selectedEnv;
 
   // 현재 로드아웃 전체 아이템 (무기+스트라타젬, 방어구 제외)
   const allLoadoutItems = [
@@ -1249,6 +1400,7 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
     "se_sp_las58","st_sw_arc3","st_sw_rl77",
     "st_sw_s11","st_sw_ms11","st_sw_m1000","st_sw_eat700","st_sw_eat411",
     "st_vh_td220","st_vh_td110","st_st_mg43","st_st_g16","st_st_ac8","st_st_mls4x",
+    "pr_ar_ar23p","pr_ar_ar32","pr_en_ce96", // 26.12.18 — 리버레이터 페네트레이터, 퍼시파이어, 라스건
   ]);
   const STINGRAY_BLACKLIST_WT = new Set(["기관단총","산탄총"]);
   const hasStingrayCounter = allLoadoutItems.some(it => {
@@ -1265,21 +1417,47 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
     return true;
   });
 
-  // 비행형 적 경고 판정
-  function getFlyingWarning(race, spawnTable) {
-    const flying = flyingConfig[race];
-    if (!flying) return null;
-    // 해당 spawnTable에서는 비행형 적 미등장
-    if (spawnTable && flying.excludeSpawnTables.has(spawnTable)) return null;
-    const canPen = flying.av === 0 || maxArmorPen >= flying.av;
-    let canRange = false;
-    if      (flying.name === "슈리커")   canRange = hasShriekerCounter;
-    else if (flying.name === "건쉽")     canRange = hasGunshipCounter;
-    else if (flying.name === "스팅레이") canRange = hasStingrayCounter;
-    else canRange = maxRange >= flying.reqRange;
-    if (canPen && canRange) return null;
-    return flying;
-  }
+  // 비행형 적 경고 판정 (26.12.18)
+  // 슈리커(테르미니드)·건쉽(오토마톤)은 작전 조건/부가 목표로 등장하므로 상시 판정
+  // 그 외는 선택한 팩션/특수 개체의 flying 열 기준 (자동 소사기 = 본넷 편대, 스팅레이 = 일루미닛 일반·침공 함대)
+  // 드래곤로치: 궤도 레일캐넌 타격 · AC-8 오토캐넌 · G-60 대전차 드론 · StA-X3 W.A.S.P. 발사기 · 대전차 지원무기 중 하나라도 있으면 대응 가능
+  //   (대전차 지원무기 = loadoutShared의 AT_SUPPORT_NAME_KEYWORDS 분류 — 게시판·관리창 필터와 같은 기준)
+  //   예외: CQC-20 벽 폭파 망치는 제외 / C-4는 사막 돌격대·서보 보조 패시브(투척 거리 증가)일 때만 인정
+  const DRAGONROACH_COUNTER_IDS  = new Set(["st_orb_rc","st_sw_ac8","th_sp_at60","st_sw_stax3"]); // + W.A.S.P. 발사기
+  const DRAGONROACH_EXCLUDE_IDS  = new Set(["st_sw_cqc20"]);
+  const DRAGONROACH_C4_PASSIVES  = new Set(["사막 돌격대","서보 보조"]);
+  const hasDragonroachCounter = allLoadoutItems.some(it => {
+    const id = s(it?.id ?? "");
+    if (DRAGONROACH_EXCLUDE_IDS.has(id)) return false;
+    if (id === "st_sw_c4") return DRAGONROACH_C4_PASSIVES.has(armorPassive);
+    return DRAGONROACH_COUNTER_IDS.has(id) ||
+      (SUPPORT_SUBTYPES.has(getSubType(it)) && getSupportClass(it) === SUPPORT_CLASS_AT);
+  });
+  const FLYING_DEFS = {
+    "드래곤로치":  { av:0, counter:hasDragonroachCounter }, // 장갑 판정 없이 위 항목 보유 여부로만 판정
+    "슈리커":      { av:0, counter:hasShriekerCounter },
+    "건쉽":        { av:3, counter:hasGunshipCounter  },
+    "자동 소사기": { av:3, counter:hasGunshipCounter  }, // 건쉽과 같은 기준
+    "스팅레이":    { av:3, counter:hasStingrayCounter },
+  };
+  const flyingWarnings = (() => {
+    if (!selectedRace || !reqData) return [];
+    const names = new Set();
+    if (selectedRace === "테르미니드") names.add("슈리커");
+    if (selectedRace === "오토마톤")   names.add("건쉽");
+    if (isNewReqFormat) {
+      [...activeFactionRows, ...activeSpecialRows].forEach(r => { if (r.flying) names.add(r.flying); });
+    } else if (selectedRace === "일루미닛" &&
+      !activeFactionRows.some(r => ["무분별한 대중","적임자","보트 스내처"].includes(r.name))) {
+      names.add("스팅레이");
+    }
+    return [...names].filter(n => {
+      const def = FLYING_DEFS[n];
+      if (!def) return false;
+      const canPen = def.av === 0 || maxArmorPen >= def.av;
+      return !(canPen && def.counter);
+    });
+  })();
 
   // 럽처 변종 — 잠복 상태 대응 가능 여부 판정
   const primaryAndSecondary = [selected?.primary, selected?.secondary].filter(Boolean);
@@ -1296,12 +1474,12 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
     // 폭발성 또는 플라즈마 trait 포함 여부
     return hasTrait(it, "폭발성", "플라즈마");
   });
-  const showRuptureWarning = selectedFaction === "럽처 변종" && !hasRuptureCounter;
+  const showRuptureWarning = activeFactionRows.some(r => r.name === "럽처 변종") && !hasRuptureCounter;
 
 
 
   // 종족 목록 (DB 데이터 기반)
-  const races = [...new Set(reqDataNorm.map(r => r.race))].filter(Boolean);
+  const races = [...new Set(reqRows.map(r => r.race))].filter(Boolean);
 
   return (
     <div style={{ display:"flex", flexDirection:"column", gap:14 }}>
@@ -1424,7 +1602,7 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
               };
               return (
                 <polygon
-                  points={makePolygonPoints(CX, CY, MAX_R, reqAxesData)}
+                  points={makePolygonPoints(CX, CY, MAX_R, reqAxesData, axisMax)}
                   fill="rgba(255,255,255,0.04)"
                   stroke="rgba(255,255,255,0.45)"
                   strokeWidth={1.5}
@@ -1458,7 +1636,7 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
                 if (!hasData) return { layer, drawData: null };
                 const drawData = {};
                 activeKeys.forEach(k => {
-                  const v = Math.max(0, Math.min(num(layer.data[k] ?? 0), MAX_VAL)); // MAX_VAL cap
+                  const v = Math.max(0, Math.min(num(layer.data[k] ?? 0), axisMax[k] ?? SCORE_CAP)); // 축별 최대값 cap
                   drawData[k] = Math.max(v, cumMax[k]);
                   cumMax[k] = drawData[k];
                 });
@@ -1470,7 +1648,7 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
                 if (!drawData) return null;
                 return (
                   <polygon key={layer.key}
-                    points={makePolygonPoints(CX, CY, MAX_R, drawData)}
+                    points={makePolygonPoints(CX, CY, MAX_R, drawData, axisMax)}
                     fill={`${layer.color}0.18)`}
                     stroke={layer.stroke}
                     strokeWidth={1.8}
@@ -1478,6 +1656,18 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
                 );
               });
             })()}
+
+            {/* 작전 환경 제한 영역 — 제한 스트라타젬이 올려준 부분만 점멸 */}
+            {envLayers && AXES.some(ax => envDelta[ax.key] > 0) && (
+              <path
+                d={polyPath(makePolygonPoints(CX, CY, MAX_R, envFull, axisMax)) + " " +
+                   polyPath(makePolygonPoints(CX, CY, MAX_R, envRest, axisMax))}
+                fillRule="evenodd" fill="rgba(251,146,60,.55)"
+                stroke="#fb923c" strokeWidth={1.2} strokeDasharray="3,2"
+                strokeLinejoin="round" pointerEvents="none">
+                <animate attributeName="opacity" values="0.15;0.9;0.15" dur="1.4s" repeatCount="indefinite" />
+              </path>
+            )}
 
             {/* 축 레이블 — 꼭짓점 끝 바깥에 일관되게 표시 */}
             {AXES.map((ax, i) => {
@@ -1511,10 +1701,12 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
               }
               // 선택된 항목이 없으면 표시 안 함
               if (!topLayer) return null;
-              const axMax   = ax.maxVal ?? MAX_VAL;
               const dispVal = Math.max(0, topVal); // 최소 0 표시
-              const isOver20 = dispVal > axMax + 5;
-              const isOver   = dispVal > axMax;
+              // 26.12.18 — 10~14 노란 글로우, 15 이상 "+", 20 이상 "++"
+              const isOver20 = dispVal >= 20;
+              const isOver   = dispVal >= 15;
+              const isGlow   = dispVal >= 10;
+              const envBlink = envDelta[ax.key] > 0;
 
               const isBottom = i === 2 || i === 3;
               const pLabel = polarToXY(CX, CY, MAX_R + (isBottom ? 30 : 22), i);
@@ -1533,7 +1725,7 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
 
               const valText = isOver20 ? `${dispVal}++` : isOver ? `${dispVal}+` : dispVal;
               const valColor = isOver ? "#facc15" : "#facc15"; // 항상 노란색
-              const valFilter = isOver ? "drop-shadow(0 0 4px #facc15)" : "none";
+              const valFilter = isGlow ? "drop-shadow(0 0 4px #facc15)" : "none";
 
               return (
                 <text key={`val-${i}`} x={pLabel.x} y={numY}
@@ -1541,6 +1733,7 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
                   fontFamily={FONT}>
                   <tspan fill={valColor} style={{ filter: valFilter }}>
                     {valText}
+                    {envBlink && <animate attributeName="opacity" values="1;0.25;1" dur="1.4s" repeatCount="indefinite" />}
                   </tspan>
                   {reqVal != null ? (
                     <tspan fill="rgba(255,255,255,.40)" fontSize={9}> / {reqVal}</tspan>
@@ -1602,8 +1795,7 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
               return (
                 <button key={race} type="button"
                   onClick={() => {
-                    if (selectedRace === race) { setSelectedRace(null); setSelectedFaction(null); }
-                    else { setSelectedRace(race); setSelectedFaction(null); }
+                    selectRace(selectedRace === race ? null : race);
                   }}
                   style={{
                     padding:"5px 14px", borderRadius:999,
@@ -1622,7 +1814,7 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
             })}
             {selectedRace && (
               <button type="button"
-                onClick={() => { setSelectedRace(null); setSelectedFaction(null); }}
+                onClick={() => selectRace(null)}
                 style={{
                   padding:"5px 10px", borderRadius:999,
                   border:"1px solid rgba(255,255,255,.12)",
@@ -1640,8 +1832,7 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
               return (
                 <button key={race} type="button"
                   onClick={() => {
-                    if (selectedRace === race) { setSelectedRace(null); setSelectedFaction(null); }
-                    else { setSelectedRace(race); setSelectedFaction(null); }
+                    selectRace(selectedRace === race ? null : race);
                   }}
                   style={{
                     flex:"1 1 0", height:48, borderRadius:12,
@@ -1658,7 +1849,7 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
             })}
             {selectedRace && (
               <button type="button"
-                onClick={() => { setSelectedRace(null); setSelectedFaction(null); }}
+                onClick={() => selectRace(null)}
                 style={{
                   flex:"0 0 44px", height:48, borderRadius:12,
                   border:"1px solid rgba(255,255,255,.12)",
@@ -1670,30 +1861,60 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
           </div>
         </div>
 
-        {/* 팩션 선택 */}
+        {/* 팩션 → 테이블 → 특수 개체 → 작전 환경 선택 (26.12.18) */}
         {selectedRace && (() => {
-          const factions = reqDataNorm.filter(r => r.race === selectedRace);
           const col = RACE_COLORS[selectedRace];
+          const chip = (key, label, isActive, onClick, accent = null) => (
+            <button key={key} type="button" onClick={onClick}
+              style={{
+                padding:"4px 12px", borderRadius:999,
+                border:`1px solid ${isActive ? (accent?.border ?? col.border) : "rgba(255,255,255,.10)"}`,
+                background: isActive ? (accent?.bg ?? col.bg) : "rgba(255,255,255,.04)",
+                color: isActive ? (accent?.text ?? col.text) : "rgba(255,255,255,.50)",
+                textShadow: isActive ? (accent ? "none" : col.glow) : "none",
+                fontSize:11, fontWeight:700, cursor:"pointer",
+                transition:"all .15s",
+              }}>
+              {label}
+            </button>
+          );
+          const Row = ({ label, hint, children }) => (
+            <div style={{ display:"flex", flexDirection:"column", gap:5 }}>
+              <div style={{ fontSize:10.5, fontWeight:700, color:"rgba(255,255,255,.40)", letterSpacing:".04em" }}>
+                {label}{hint && <span style={{ fontWeight:600, color:"rgba(255,255,255,.28)" }}> · {hint}</span>}
+              </div>
+              <div style={{ display:"flex", flexWrap:"wrap", gap:6 }}>{children}</div>
+            </div>
+          );
           return (
-            <div style={{ display:"flex", flexWrap:"wrap", gap:6 }}>
-              {factions.map(f => {
-                const isActive = selectedFaction === f.faction;
-                return (
-                  <button key={f.faction} type="button"
-                    onClick={() => setSelectedFaction(isActive ? null : f.faction)}
-                    style={{
-                      padding:"4px 12px", borderRadius:999,
-                      border:`1px solid ${isActive ? col.border : "rgba(255,255,255,.10)"}`,
-                      background: isActive ? col.bg : "rgba(255,255,255,.04)",
-                      color: isActive ? col.text : "rgba(255,255,255,.50)",
-                      textShadow: isActive ? col.glow : "none",
-                      fontSize:11, fontWeight:700, cursor:"pointer",
-                      transition:"all .15s",
-                    }}>
-                    {f.faction}
-                  </button>
-                );
-              })}
+            <div style={{ display:"flex", flexDirection:"column", gap:9 }}>
+              {/* 기본 사항(base + 일반 테이블)은 종족 선택 시 자동 적용 — 팩션을 모두 해제하면 base로 돌아감 */}
+              {factionRows.length > 0 && (
+                <Row label="팩션" hint={isMultiFaction ? "중복 선택 가능" : null}>
+                  {factionRows.map(r =>
+                    chip(`f-${r.name}`, r.name, selectedFactions.includes(r.name), () => toggleFaction(r)))}
+                </Row>
+              )}
+              {specialRows.length > 0 && (
+                <Row label="특수 개체" hint="중복 선택 가능">
+                  {specialRows.map(r => {
+                    const on = selectedSpecials.includes(r.name);
+                    return chip(`s-${r.name}`, r.name, on, () =>
+                      setSelectedSpecials(on ? selectedSpecials.filter(n => n !== r.name) : [...selectedSpecials, r.name]));
+                  })}
+                </Row>
+              )}
+              {availableTables.length > 0 && (
+                <Row label="적 테이블">
+                  {availableTables.map(r =>
+                    chip(`t-${r.name}`, r.name, activeTableRow?.name === r.name, () => setSelectedTable(r.name)))}
+                </Row>
+              )}
+              <Row label="작전 환경">
+                {envOptions.map(e =>
+                  chip(`e-${e.key}`, e.label, selectedEnv === e.key,
+                    () => { setSelectedEnv(e.key); setPenaltyOpen(false); }))}
+              </Row>
             </div>
           );
         })()}
@@ -1701,7 +1922,9 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
         {/* 팩션 선택 시 수치 비교 표 */}
         {reqData && (() => {
           // 현재 로드아웃 최고 레이어 (공격+방어 중 높은 것)
-          const bestLayer = {
+          // 작전 환경 패널티가 있으면 그래프의 감소한 수치(제한 스트라타젬 제외)로 표시
+          const hasPenalty = envLayers && AXES.some(ax => envDelta[ax.key] > 0);
+          const bestLayer = hasPenalty ? { ...envRest } : {
             stability:  Math.max(layers[0].data.stability,  layers[1].data.stability),
             vsHorde:    Math.max(layers[0].data.vsHorde,    layers[1].data.vsHorde),
             vsAntitank: Math.max(layers[0].data.vsAntitank, layers[1].data.vsAntitank),
@@ -1723,21 +1946,70 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
               background:"rgba(255,255,255,.04)", border:`1px solid ${col.border}`,
               borderRadius:10, padding:"10px 12px",
               display:"flex", flexDirection:"column", gap:6,
+              position:"relative",
             }}>
-              <div style={{ fontSize:13, fontWeight:700, color:col.text, textShadow:col.glow, marginBottom:2, display:"flex", alignItems:"center", flexWrap:"wrap", gap:6 }}>
-                <RaceIcon race={selectedRace} faction={reqData.faction} size={18} /> {reqData.faction} — 권장 수치
-                {getFlyingWarning(selectedRace, reqData.faction) && (
-                  <span style={{
+              {/* 작전 환경 패널티 — 우측 상단 ! 버튼 (PC: 마우스 오버 / 모바일: 탭) */}
+              {hasPenalty && (
+                <>
+                  <button type="button" aria-label="작전 환경 패널티 설명"
+                    onClick={() => setPenaltyOpen(v => !v)}
+                    onMouseEnter={() => setPenaltyOpen(true)}
+                    onMouseLeave={() => setPenaltyOpen(false)}
+                    style={{
+                      position:"absolute", top:8, right:10,
+                      width:20, height:20, borderRadius:"50%", padding:0,
+                      border:"1.5px solid #fb923c", background:"rgba(251,146,60,.15)",
+                      color:"#fb923c", fontSize:12, fontWeight:900, lineHeight:"17px",
+                      cursor:"pointer", boxShadow:"0 0 8px rgba(251,146,60,.55)",
+                    }}>!</button>
+                  {penaltyOpen && (
+                    <div style={{
+                      position:"absolute", top:34, right:10, zIndex:220,
+                      width:280, maxWidth:"calc(100% - 20px)",
+                      background:"rgba(12,12,18,.97)", border:"1px solid rgba(251,146,60,.55)",
+                      borderRadius:9, padding:"10px 13px",
+                      boxShadow:"0 6px 24px rgba(0,0,0,.75)",
+                      display:"flex", flexDirection:"column", gap:4, pointerEvents:"none",
+                    }}>
+                      <div style={{ fontSize:12, fontWeight:800, color:"#fb923c" }}>{envLabel} — {envRule.reason}</div>
+                      <span style={{ fontSize:10.5, lineHeight:1.5, color:"rgba(255,255,255,.62)" }}>{envRule.desc}</span>
+                      <span style={{ fontSize:10.5, lineHeight:1.5, color:"#fdba74" }}>{envRule.effect}</span>
+                      <div style={{ display:"flex", flexDirection:"column", marginTop:2 }}>
+                        {AXES.filter(ax => envDelta[ax.key] > 0).map(ax => (
+                          <span key={ax.key} style={{ fontSize:10.5, lineHeight:1.55, color:"rgba(255,255,255,.72)" }}>
+                            {labels[ax.key]} {envFull[ax.key]} → {envRest[ax.key]}
+                          </span>
+                        ))}
+                      </div>
+                      <span style={{ fontSize:10.5, lineHeight:1.5, color:"rgba(255,255,255,.50)" }}>
+                        대상: {envRestrictedItems.map(it => s(it?.name_ko ?? it?.name ?? it?.id)).join(", ")}
+                      </span>
+                      {envHasDefense && (
+                        <span style={{ fontSize:10.5, lineHeight:1.5, color:"#fde68a" }}>{ENV_DEFENSE_NOTE}</span>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
+              <div style={{ fontSize:13, fontWeight:700, color:col.text, textShadow:col.glow, marginBottom:2, display:"flex", alignItems:"center", flexWrap:"wrap", gap:6, paddingRight: hasPenalty ? 26 : 0 }}>
+                {reqData.iconNames.length > 0
+                  ? reqData.iconNames.map(n => <RaceIcon key={n} race={selectedRace} faction={n} size={18} />)
+                  : <RaceIcon race={selectedRace} size={18} />}
+                {reqData.faction} — 권장 수치
+                {flyingWarnings.map(name => (
+                  <span key={name} style={{
                     color:"#ff4444", fontSize:12, fontWeight:800,
+                    textShadow:"0 0 6px rgba(255,68,68,.85), 0 0 14px rgba(255,68,68,.45)", // 헤더의 종족 색 글로우 상속 차단
                     animation:"flyingWarn 1.2s ease-in-out infinite",
                     filter:"drop-shadow(0 0 6px #ff4444)",
                   }}>
-                    ⚠ {getFlyingWarning(selectedRace, reqData.faction).name} 대응 불가
+                    ⚠ {name} 대응 불가
                   </span>
-                )}
+                ))}
                 {showRuptureWarning && (
                   <span style={{
                     color:"#ff4444", fontSize:12, fontWeight:800,
+                    textShadow:"0 0 6px rgba(255,68,68,.85), 0 0 14px rgba(255,68,68,.45)",
                     animation:"flyingWarn 1.2s ease-in-out infinite",
                     filter:"drop-shadow(0 0 6px #ff4444)",
                   }}>
@@ -1745,6 +2017,15 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
                   </span>
                 )}
               </div>
+              {reqData.notes?.length > 0 && (
+                <div style={{ display:"flex", flexDirection:"column", gap:2, marginBottom:2 }}>
+                  {reqData.notes.map((n, ni) => (
+                    <span key={ni} style={{ fontSize:10.5, lineHeight:1.5, color:"rgba(255,255,255,.45)" }}>
+                      <b style={{ color:"rgba(255,255,255,.62)" }}>{n.name}</b> — {n.note}
+                    </span>
+                  ))}
+                </div>
+              )}
               <style>{`
                 @keyframes flyingWarn {
                   0%, 100% { opacity:1; filter:drop-shadow(0 0 6px #ff4444); }
@@ -1899,6 +2180,7 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
           if (!armorPassive) return [];
           const p  = (text) => ({ text, kind:"pos"  });
           const p2 = (text) => ({ text, kind:"pos2" });
+          const p3 = (text) => ({ text, kind:"pos3" }); // 보라색 + 단일 "+" 접두사
           const ng = (text) => ({ text, kind:"neg"  });
           const notes = [];
           const allIds = [selected.primary, selected.secondary, selected.throwable,
@@ -1944,6 +2226,8 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
               notes.push(p("걷기/달리기 속도 증가"), p("슬라이딩 거리 증가"), ng("스태미나 소모량 증가")); break;
             case "운동 에너지 변위 완화":
               notes.push(p("충돌 피해 감소"), p("확률적으로 사지 부상 방지")); break;
+            case "개인 방어막":
+              notes.push(p3("소모성 방어막")); break;
             default: break;
           }
           return notes;
@@ -1969,7 +2253,7 @@ export default function LoadoutRadarChart({ selected, requirements = [], flyingE
                     {armorPersonalNotes.map((n, i) => (
                       <span key={i} style={{
                         fontSize:11, fontWeight:600,
-                        color: n.kind === "pos2" ? "#a78bfa"
+                        color: n.kind === "pos2" || n.kind === "pos3" ? "#a78bfa"
                              : n.kind === "neg"  ? "#f87171"
                              :                    "#86efac",
                       }}>

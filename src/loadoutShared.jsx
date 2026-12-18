@@ -4,7 +4,7 @@
  * ══════════════════════════════════════════════════════════════ */
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { withAssetVersion, DEFAULT_ICON } from "./assetVersion";
+import { withAssetVersion, DEFAULT_ICON, RASTER_ICON_EXT } from "./assetVersion";
 
 export const s = (v) => String(v ?? "").trim();
 export const getSubType = (it) => s(it?.subType ?? it?.subtype);
@@ -33,13 +33,13 @@ export function normalizeIcon(it) {
   const id=s(it?.id), raw=s(it?.icon);
   if (raw) return /^https?:\/\//i.test(raw)?raw:raw.startsWith("/")?raw:`/${raw}`;
   if (!id) return DEFAULT_ICON;
-  return `/icons/${s(it?.sheet||it?.sheetName||it?.type)||"misc"}/${id}.png`;
+  return `/icons/${s(it?.sheet||it?.sheetName||it?.type)||"misc"}/${id}${RASTER_ICON_EXT}`;
 }
 
 /* ── 무작위 결과 카드용 이미지 컴포넌트 (sheet 기반 단일 확장자) ── */
 export function RandIcon({ item, className, style={} }) {
   const sheet   = s(item?.sheet || item?.sheetName || item?.type);
-  const ext     = ["stratagem","booster"].includes(sheet.toLowerCase()) ? ".svg" : ".png";  // 스트라타젬·부스터는 svg
+  const ext     = ["stratagem","booster"].includes(sheet.toLowerCase()) ? ".svg" : RASTER_ICON_EXT;  // 스트라타젬·부스터는 svg, 방어구·무기는 webp
   const base    = s(item?.icon) || normalizeIcon(item);
   const primary = base.replace(/\.(png|svg|webp)$/i, ext);
   const [useDefault, setUseDefault] = useState(false); // 이미지 없음 → default.png로 대체
@@ -204,6 +204,7 @@ export function getSupportWeaponInfo(sel) {
 export const AT_SUPPORT_NAME_KEYWORDS = [
   "무반동포","스피어","퀘이사","멜타","벽 폭파 망치","C4","에이펙스",
   "코만도","일회성 대전차","솔로 사일로","평탄화",
+  "방어막 파쇄기", // 26.12.18 — DI-2 방어막 파쇄기 (사막 군단병)
 ];
 export const SUPPORT_CLASS_AT    = "대전차 지원무기";
 export const SUPPORT_CLASS_NONAT = "비대전차 지원무기";
@@ -317,7 +318,7 @@ export const WB_ORDER = [
   "자유의 종복","정의의 경계선","의장의 달인","법의 위력","대조군",
   "먼지 폭풍","금사 특공대","존재하지 않는 부대","공성 파괴자",
   "민주적 궤도 강하 타격대","정의로운 망령","견고한 참호 사단","외계 전문가","카스텔란의 신조",
-  "철갑의 민주주의","권위의 가늠자","헬드라이버",
+  "철갑의 민주주의","권위의 가늠자","헬드라이버","사막 군단병",
 ];
 export function sortByWbOrder(entries) {
   return [...entries].sort(([a],[b]) => {
@@ -360,6 +361,7 @@ export const WB_STYLES = {
   "철갑의 민주주의":        { color:"#dddac2", background:"#41494f", borderColor:"#262b31"              },
   "권위의 가늠자":          { color:"#dedfb5", background:"repeating-linear-gradient(135deg, #0e200e 0px, #0e200e 6px, #4a5a32 6px, #4a5a32 8px)", borderColor:"#4a5a32", textShadow:"0 0 4px #0e200e, 0 0 2px #0e200e" },
   "헬드라이버":              { color:"#ffffff", background:"linear-gradient(180deg, #ee5a24 0%, #c0300f 100%)", borderColor:"#d9d9d9", textShadow:"0 0 4px #5a1504, 0 0 2px #5a1504" },
+  "사막 군단병":            { color:"#e6cf8a", background:"#3b342c", borderColor:"#d4af37" }, // 전설 채권 — 금색 테두리
 };
 export function getWbBadgeStyle(wb) {
   return WB_STYLES[wb] ?? { color:"rgba(255,255,255,.8)", background:"rgba(255,255,255,.07)", borderColor:"rgba(255,255,255,.18)" };

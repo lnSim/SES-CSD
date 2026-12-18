@@ -6,7 +6,7 @@ import Slot from "./components/Slot";
 import PickerModal, { WbOwnedBlockList, getWbOptionsFromItems } from "./components/PickerModal";
 import SelectedPanel from "./components/SelectedPanel";
 import LoadoutRadarChart, { calcRadarLayers } from "./LoadoutRadarChart";
-import { withAssetVersion, DEFAULT_ICON } from "./assetVersion";
+import { withAssetVersion, DEFAULT_ICON, RASTER_ICON_EXT } from "./assetVersion";
 import LoadoutBoard, { BoardPostModal } from "./components/LoadoutBoard";
 import {
   normalizeIcon, RandIcon, FilterSelect,
@@ -45,7 +45,7 @@ function lsSet(data)   { try { localStorage.setItem(LS_KEY, JSON.stringify(data)
  * - 유효기간 경과 시 → 다음 접속 때 새로 받음 (사소한 DB 수정은 최대 6시간 내 반영)
  * - 새로 받기 실패 시 → 만료된 캐시라도 있으면 그걸로 표시 (오류 화면 방지)
  */
-const GAS_CACHE_VERSION = "v_헬드라이버"; // 채권 업데이트 시 WB_NOTICE_VERSION과 함께 변경
+const GAS_CACHE_VERSION = "v_사막 군단병"; // 채권 업데이트 시 WB_NOTICE_VERSION과 함께 변경
 const GAS_CACHE_KEY     = `gas_cache_${GAS_CACHE_VERSION}`;
 const GAS_CACHE_TTL_MS  = 6 * 60 * 60 * 1000; // 6시간
 function gasCacheRead() {
@@ -133,25 +133,23 @@ function migrateLegacyOwnedWb(items) {
 
 /* ── 신규 채권 미리보기 오버레이 ── */
 // ★ 채권 업데이트 시 WB_NOTICE_VERSION을 바꾸면 모든 사용자에게 재표시됨
-const WB_NOTICE_VERSION = "v_헬드라이버";
+const WB_NOTICE_VERSION = "v_사막 군단병";
 const WB_NOTICE_KEY     = `wb_notice_dismissed_${WB_NOTICE_VERSION}`;
 function wbNoticeDismissed()  { try { return localStorage.getItem(WB_NOTICE_KEY) === "true"; } catch { return false; } }
 function wbNoticeSetDismiss() { try { localStorage.setItem(WB_NOTICE_KEY, "true"); } catch {} }
 
 // ★ 채권 업데이트 시 아래 데이터 수정
 const WB_NOTICE_DATA = {
-  name: "헬드라이버",
+  name: "사막 군단병",
   // ★ 채권 업데이트 시 항목 수정
-  // DB G열(wbrequirement) = '헬드라이버' 기준으로 각 시트에서 조회 후 추가
-  // (LAS-22 전단기(급속 방열판)는 같은 무기의 부착물 상태라 제외)
+  // DB G열(wbrequirement) = '사막 군단병' 기준으로 각 시트에서 조회 후 추가
   items: [
-    { label: "LAS-22 전단기",          kind: "주무기",        id: "pr_en_las22"   },
-    { label: "BE-3 하이브",            kind: "투척무기",      id: "th_sp_be3"     },
-    { label: "KDM-763 페이스세터",     kind: "방어구",        id: "ar_kdm_kdm763" },
-    { label: "KDM-73 용기병",          kind: "방어구",        id: "ar_kdm_kdm73"  },
-    { label: "FRV 지원 : 사수",        kind: "부스터",        id: "bs_evg"        },
-    { label: "FRV 지원 : 소각",        kind: "부스터",        id: "bs_evi"        },
-    { label: "FRV 지원 : 보급",        kind: "부스터",        id: "bs_evs"        },
+    { label: "CE-96 라스건",           kind: "주무기",          id: "pr_en_ce96"  },
+    { label: "CQC-63 크리스 나이프",   kind: "보조무기",        id: "se_cq_cqc63" },
+    { label: "DI-2 방어막 파쇄기",     kind: "지원무기",        id: "st_sw_di2"   },
+    { label: "BOM-30 암석 연소기",     kind: "일회용 지원무기", id: "st_sw_bom30" },
+    { label: "PS-26 죽음의 특공대",    kind: "방어구",          id: "ar_ps_ps26"  },
+    { label: "PS-01 행성간 병사",      kind: "방어구",          id: "ar_ps_ps01"  },
   ],
   superStore: [],
 };
@@ -192,13 +190,13 @@ function WbNoticeOverlay({ onClose, isActivated=false, onActivate }) {
 
   function resolveWbIcon(id) {
     if (!id) return null;
-    if (id.startsWith("ar_")) return `/icons/armor/${id}.png`;
+    if (id.startsWith("ar_")) return `/icons/armor/${id}${RASTER_ICON_EXT}`;
     if (id.startsWith("bs_")) return `/icons/booster/${id}.svg`;
     if (id.startsWith("st_")) {
       // .svg 파일 미준비 항목: .png 임시 사용
       return `/icons/stratagem/${id}.svg`;
     }
-    return `/icons/weapon/${id}.png`;
+    return `/icons/weapon/${id}${RASTER_ICON_EXT}`;
   }
 
   /* kind → 표시 레이블 */
@@ -366,7 +364,7 @@ function resolveIconUrl(url, sheet) {
   if (!url) return null;
   const base = window.location.origin;
   const abs  = url.startsWith("http") ? url : base + (url.startsWith("/") ? url : "/" + url);
-  const ext  = String(sheet || "").toLowerCase() === "stratagem" ? ".svg" : ".png";
+  const ext  = String(sheet || "").toLowerCase() === "stratagem" ? ".svg" : RASTER_ICON_EXT;
   return abs.replace(/\.(png|svg|webp)$/i, ext);
 }
 
@@ -682,6 +680,7 @@ async function exportLoadoutPng(captureRef, selected, wbSummary=[]) {
         "철갑의 민주주의":         { bg:"#41494f", border:"#262b31",               tc:"#dddac2" },
         "권위의 가늠자":           { bg:"#0e200e", border:"#4a5a32",               tc:"#dedfb5", hatch:"#4a5a32" },
         "헬드라이버":              { bg:"#d8401a", border:"#d9d9d9",               tc:"#ffffff" },
+        "사막 군단병":             { bg:"#3b342c", border:"#d4af37",               tc:"#e6cf8a" },
       };
       const fallbackColors = ["#f7f352","#fb923c","#f87171","#c084fc","#60a5fa","#34d399"];
       let fbIdx = 0;
@@ -4068,11 +4067,11 @@ function BuilderApp() {
 
               <div className="infoBuildRow">
                 <span className="infoBuildLabel">빌드 버전</span>
-                <span className="infoBuildValue">ver 26.12.10</span>
+                <span className="infoBuildValue">ver 26.12.18</span>
               </div>
               <div className="infoBuildRow">
                 <span className="infoBuildLabel">빌드 기준 최신 업데이트</span>
-                <span className="infoBuildValue">ver 01.008.000 " Wings of Annihilation " <span className="infoSub">(멸망의 날개)</span></span>
+                <span className="infoBuildValue">ver 01.008.001 " Wings of Annihilation " <span className="infoSub">(멸망의 날개)</span></span>
               </div>
 
             </div>
